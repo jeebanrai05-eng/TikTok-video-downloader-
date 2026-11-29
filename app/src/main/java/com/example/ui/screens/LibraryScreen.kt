@@ -115,7 +115,7 @@ fun LibraryScreen(
 
             val matchesFilter = when (selectedFilter) {
                 LibraryFilter.ALL -> true
-                LibraryFilter.HDR -> item.quality == "HDR_ULTRA" || item.quality == "ULTRA_8K_120FPS"
+                LibraryFilter.HDR -> item.quality == "HDR_ULTRA" || item.quality == "ULTRA_8K_120FPS" || item.quality == "QHD_2K"
                 LibraryFilter.AUDIO -> item.quality.startsWith("AUDIO_")
                 LibraryFilter.PHOTOS -> item.quality == "PHOTO_SLIDE_ULTRA" || item.quality == "COVER_IMAGE"
                 LibraryFilter.FAVORITES -> item.isFavorite
@@ -296,22 +296,23 @@ fun LibraryScreen(
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 items(filteredList, key = { it.id }) { item ->
+                    val resolvedTarget = item.mediaStoreUri.ifBlank { item.localFilePath }
                     LibraryDownloadCard(
                         item = item,
                         modifier = Modifier.animateItem(),
                         onPlay = {
                             val isPhoto = item.quality == "PHOTO_SLIDE_ULTRA" || item.quality == "COVER_IMAGE"
                             if (isPhoto) {
-                                FormatUtils.openDeviceGallery(context, item.localFilePath)
+                                FormatUtils.openDeviceGallery(context, resolvedTarget, item.quality)
                             } else {
-                                onPlayItem(item.localFilePath, item.title)
+                                onPlayItem(resolvedTarget, item.title)
                             }
                         },
                         onShare = {
                             FormatUtils.shareFile(
                                 context = context,
-                                filePath = item.localFilePath,
-                                mimeType = FormatUtils.detectMimeType(item.localFilePath, item.quality)
+                                filePath = resolvedTarget,
+                                mimeType = FormatUtils.detectMimeType(resolvedTarget, item.quality)
                             )
                         },
                         onToggleFavorite = { onToggleFavorite(item.id) },
@@ -394,16 +395,16 @@ fun LibraryScreen(
             onDismissRequest = { showClearConfirm = false },
             title = {
                 Text(
-                    text = "Clear Library History?",
+                    text = "Delete All Saved Items?",
                     style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                     color = Color.White
                 )
             },
             text = {
                 Text(
-                    text = "This removes all ${downloads.size} records from your TikSave history. Files already saved to your device Gallery will stay intact.",
+                    text = "This removes all ${downloads.size} items from your TikSave Library and deletes their saved media files from Device Storage / Gallery.",
                     style = MaterialTheme.typography.bodySmall,
-                    color = Color.White.copy(alpha = 0.75f)
+                    color = Color.White.copy(alpha = 0.78f)
                 )
             },
             confirmButton = {
@@ -550,9 +551,10 @@ private fun LibraryDownloadCard(
             Column(modifier = Modifier.weight(1f)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     val (badgeText, badgeColor) = when (item.quality) {
-                        "ULTRA_8K_120FPS" -> "8K 120FPS" to NeonCyan
-                        "HDR_ULTRA" -> "HDR+ ULTRA" to HdrGold
-                        "PHOTO_SLIDE_ULTRA" -> "8K PHOTO" to HdrGold
+                        "ULTRA_8K_120FPS" -> "8K UHD" to HdrGold
+                        "HDR_ULTRA" -> "4K UHD" to HdrGold
+                        "QHD_2K" -> "2K QHD" to NeonCyan
+                        "PHOTO_SLIDE_ULTRA" -> "ORIGINAL PHOTO" to HdrGold
                         "COVER_IMAGE" -> "HD COVER" to NeonCyan
                         "AUDIO_ONLY", "AUDIO_HIGH_SOUND", "AUDIO_VFX_SOUND" -> "MP3 AUDIO" to NeonMagenta
                         "LOW_480P" -> "480p SD" to Color.Gray
@@ -628,7 +630,7 @@ private fun LibraryDownloadCard(
                     )
                 }
                 IconButton(
-                    onClick = { FormatUtils.openDeviceGallery(context, item.localFilePath) },
+                    onClick = { FormatUtils.openDeviceGallery(context, item.mediaStoreUri.ifBlank { item.localFilePath }, item.quality) },
                     modifier = Modifier.size(34.dp)
                 ) {
                     Icon(

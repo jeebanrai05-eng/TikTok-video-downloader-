@@ -3,6 +3,7 @@ package com.example.ui.viewmodel
 import android.app.Application
 import android.content.ClipboardManager
 import android.content.Context
+import android.content.IntentSender
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.BuildConfig
@@ -10,14 +11,21 @@ import com.example.data.ai.AiContentTone
 import com.example.data.ai.AiGenerationState
 import com.example.data.ai.AiService
 import com.example.data.db.DownloadItem
+import com.example.data.download.DownloadControlHandle
+import com.example.data.download.DownloadPausedException
+import com.example.data.engine.DeviceHardwareCapabilities
+import com.example.data.engine.UltraVideoEngine
 import com.example.data.model.ActiveDownload
 import com.example.data.model.DownloadQuality
+import com.example.data.model.DownloadStatus
 import com.example.data.model.ExtractionState
 import com.example.data.model.VideoMetadata
+import com.example.data.repository.DeleteOutcome
 import com.example.data.repository.DownloadRepository
 import com.example.data.update.AppUpdateInfo
 import com.example.data.update.UpdateManager
 import com.example.ui.util.FormatUtils
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -30,7 +38,6 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.io.File
 import kotlin.random.Random
 
 enum class AppTab {
@@ -52,6 +59,15 @@ data class BatchDownloadState(
     val progressFraction: Float
         get() = if (totalCount <= 0) 0f else ((completedCount + failedCount).toFloat() / totalCount.toFloat()).coerceIn(0f, 1f)
 }
+
+private data class PendingDownloadTask(
+    val metadata: VideoMetadata,
+    val quality: DownloadQuality,
+    val filename: String,
+    val downloadUrl: String,
+    val separateAudioUrl: String,
+    val specLabel: String
+)
 
 class MainViewModel(application: Application) : AndroidViewModel(application) {
 
@@ -77,7 +93,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val _isDownloading = MutableStateFlow(false)
     val isDownloading: StateFlow<Boolean> = _isDownloading.asStateFlow()
 
-    private val _selectedQuality = MutableStateFlow(DownloadQuality.ULTRA_8K_120FPS)
+    private val _selectedQuality = MutableStateFlow(DownloadQuality.HD_STANDARD)
     val selectedQuality: StateFlow<DownloadQuality> = _selectedQuality.asStateFlow()
 
     private val _currentTab = MutableStateFlow(AppTab.DOWNLOADER)
@@ -100,6 +116,23 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private val _updateDownloadProgress = MutableStateFlow(0f)
     val updateDownloadProgress: StateFlow<Float> = _updateDownloadProgress.asStateFlow()
+
+    private val _deviceCapabilities = MutableStateFlow(
+        DeviceHardwareCapabilities(
+            supportsHevcHw = true,
+            supportsAv1Hw = false,
+            supportsH264Hw = true,
+            supports8kHwDecode = false,
+            supports4kHwDecode = true,
+            supportsHdr10 = false,
+            recommendedParallelConnections = 4,
+            maxCodecSummary = "Probing GPU/Codec..."
+        )
+    )
+    val deviceCapabilities: StateFlow<DeviceHardwareCapabilities> = _deviceCapabilities.asStateFlow()
+
+    private val _pendingDeleteIntentSender = MutableStateFlow<Pair<IntentSender, DownloadItem>?>(null)
+    val pendingDeleteIntentSender: StateFlow<Pair<IntentSender, DownloadItem>?> = _pendingDeleteIntentSender.asStateFlow()
 
     // Persisted Preferences
     private val _ultra8k120FpsEnabled = MutableStateFlow(prefs.getBoolean("ultra_8k", true))
@@ -141,12 +174,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private var currentDownloadJob: Job? = null
     private var batchDownloadJob: Job? = null
+    private var currentControlHandle: DownloadControlHandle? = null
+    private var pendingTask: PendingDownloadTask? = null
 
-    // v1.1.9 New Feature: Multi-Link Batch Queue Saver + 48h (1-2 Day) Highlight Window
+    // Batch Queue Saver + Spotlight
     private val _batchInputText = MutableStateFlow("")
     val batchInputText: StateFlow<String> = _batchInputText.asStateFlow()
 
-    private val _batchSelectedQuality = MutableStateFlow(DownloadQuality.ULTRA_8K_120FPS)
+    private val _batchSelectedQuality = MutableStateFlow(DownloadQuality.HD_STANDARD)
     val batchSelectedQuality: StateFlow<DownloadQuality> = _batchSelectedQuality.asStateFlow()
 
     private val _batchState = MutableStateFlow<BatchDownloadState?>(null)
@@ -160,8 +195,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     init {
         initFeatureHighlightWindow()
+        probeHardwareEngine()
         checkClipboardForTikTokLink()
         checkForAppUpdates(silent = true)
+    }
+
+    private fun probeHardwareEngine() {
+        viewModelScope.launch(Dispatchers.IO) {
+            _deviceCapabilities.value = UltraVideoEngine.probeDeviceCapabilities()
+            UltraVideoEngine.optimizeStorage(getApplication())
+        }
     }
 
     private fun initFeatureHighlightWindow() {
@@ -172,7 +215,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             firstSeen = now
             prefs.edit().putLong(key, firstSeen).apply()
         }
-        val highlightDurationMs = 48L * 60L * 60L * 1000L // 48 hours (1.5 - 2 days spotlight)
+        val highlightDurationMs = 48L * 60L * 60L * 1000L
         val remainingMs = (firstSeen + highlightDurationMs) - now
         if (remainingMs > 0L) {
             val hoursLeft = ((remainingMs / (60L * 60L * 1000L)) + 1L).coerceAtMost(48L)
@@ -180,7 +223,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             _highlightRemainingLabel.value = "NEW ✨ • ${hoursLeft}H SPOTLIGHT"
         } else {
             _isBatchFeatureHighlighted.value = false
-            _highlightRemainingLabel.value = "v1.1.9 FEATURE"
+            _highlightRemainingLabel.value = "v1.2.0 ENGINE"
         }
     }
 
@@ -294,7 +337,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
 
         viewModelScope.launch {
-            _extractionState.value = ExtractionState.Analyzing("Connecting to TikTok 8K CDN...", 0.15f)
+            _extractionState.value = ExtractionState.Analyzing("Connecting to 8K Ultra Engine & CDN mirrors...", 0.15f)
             val result = repository.resolveTikTokVideo(
                 rawInput = input,
                 hdPriority = _hdrBoostEnabled.value
@@ -306,14 +349,18 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 val meta = result.metadata
                 if (meta.isPhotoSlide) {
                     _selectedQuality.value = DownloadQuality.PHOTO_SLIDE_ULTRA
-                    _toastEvents.emit("📸 Photo Carousel detected (${meta.images.size} photos in 8K HDR+)!")
+                    _toastEvents.emit("📸 Photo Carousel detected (${meta.images.size} original slides)!")
                 } else {
-                    _selectedQuality.value = if (_ultra8k120FpsEnabled.value) {
-                        DownloadQuality.ULTRA_8K_120FPS
+                    val bestGenuine = if (_ultra8k120FpsEnabled.value) {
+                        meta.bestStreamOption?.quality ?: meta.availableQualities.firstOrNull() ?: DownloadQuality.HD_STANDARD
                     } else {
-                        DownloadQuality.HDR_ULTRA
+                        meta.availableQualities.firstOrNull { it != DownloadQuality.ULTRA_8K_120FPS }
+                            ?: meta.availableQualities.firstOrNull()
+                            ?: DownloadQuality.HD_STANDARD
                     }
-                    _toastEvents.emit("🎵 TikTok video extracted without watermark!")
+                    _selectedQuality.value = bestGenuine
+                    val specTag = meta.maxDetectedResolution.ifBlank { bestGenuine.badge }
+                    _toastEvents.emit("🎬 Stream detected ($specTag • No Watermark)")
                 }
             }
         }
@@ -331,26 +378,24 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             return
         }
 
-        currentDownloadJob?.cancel()
-        _isDownloading.value = true
-
+        val resolvedOpt = metadata.resolveOption(quality)
         val isAudio = quality == DownloadQuality.AUDIO_ONLY ||
-                quality == DownloadQuality.AUDIO_HIGH_SOUND ||
-                quality == DownloadQuality.AUDIO_VFX_SOUND
+            quality == DownloadQuality.AUDIO_HIGH_SOUND ||
+            quality == DownloadQuality.AUDIO_VFX_SOUND
 
-        val downloadUrl = when (quality) {
-            DownloadQuality.ULTRA_8K_120FPS -> if (metadata.isPhotoSlide && metadata.ultra8kUrl.isBlank()) (metadata.images.firstOrNull() ?: metadata.coverUrl) else metadata.ultra8kUrl
-            DownloadQuality.HDR_ULTRA -> if (metadata.isPhotoSlide && metadata.ultraHdrUrl.isBlank()) (metadata.images.firstOrNull() ?: metadata.coverUrl) else metadata.ultraHdrUrl
-            DownloadQuality.HD_STANDARD -> if (metadata.isPhotoSlide && metadata.standardHdUrl.isBlank()) (metadata.images.firstOrNull() ?: metadata.coverUrl) else metadata.standardHdUrl
+        val downloadUrl = resolvedOpt?.videoUrl ?: when (quality) {
+            DownloadQuality.ULTRA_8K_120FPS -> metadata.ultra8kUrl.ifBlank { metadata.bestVideoUrl }
+            DownloadQuality.HDR_ULTRA -> metadata.ultraHdrUrl.ifBlank { metadata.bestVideoUrl }
+            DownloadQuality.QHD_2K -> metadata.qhd2kUrl.ifBlank { metadata.bestVideoUrl }
+            DownloadQuality.HD_STANDARD -> if (metadata.isPhotoSlide && metadata.standardHdUrl.isBlank()) (metadata.images.firstOrNull() ?: metadata.coverUrl) else metadata.standardHdUrl.ifBlank { metadata.bestVideoUrl }
             DownloadQuality.NORMAL_720P -> metadata.normal720pUrl.ifEmpty { metadata.standardHdUrl }
             DownloadQuality.LOW_480P -> metadata.low480pUrl.ifEmpty { metadata.standardHdUrl }
             DownloadQuality.AUDIO_ONLY, DownloadQuality.AUDIO_HIGH_SOUND, DownloadQuality.AUDIO_VFX_SOUND -> metadata.audioUrl
             DownloadQuality.COVER_IMAGE -> metadata.coverUrl
-            DownloadQuality.PHOTO_SLIDE_ULTRA -> metadata.images.firstOrNull() ?: metadata.ultraHdrUrl.ifBlank { metadata.coverUrl }
+            DownloadQuality.PHOTO_SLIDE_ULTRA -> metadata.images.firstOrNull() ?: metadata.standardHdUrl.ifBlank { metadata.coverUrl }
         }
 
         if (downloadUrl.isBlank()) {
-            _isDownloading.value = false
             viewModelScope.launch { _toastEvents.emit("Selected stream is unavailable for this post") }
             return
         }
@@ -370,6 +415,31 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
         val cleanTitle = metadata.title.replace(Regex("[^a-zA-Z0-9_-]"), "_").take(24)
         val filename = "TikSave_${cleanTitle}_${quality.name}${audioProfileSuffix}_${System.currentTimeMillis()}.$ext"
+        val specLabel = resolvedOpt?.techSpecSummary?.ifBlank { quality.badge } ?: quality.badge
+        val separateAudio = if (!isAudio && quality != DownloadQuality.COVER_IMAGE && quality != DownloadQuality.PHOTO_SLIDE_ULTRA) {
+            resolvedOpt?.separateAudioUrl?.ifBlank { metadata.audioUrl } ?: ""
+        } else ""
+
+        val task = PendingDownloadTask(
+            metadata = metadata,
+            quality = quality,
+            filename = filename,
+            downloadUrl = downloadUrl,
+            separateAudioUrl = separateAudio,
+            specLabel = specLabel
+        )
+        pendingTask = task
+
+        val expectedSize = resolvedOpt?.sizeBytes?.takeIf { it > 0L } ?: when (quality) {
+            DownloadQuality.ULTRA_8K_120FPS -> metadata.ultra8kSize
+            DownloadQuality.HDR_ULTRA -> metadata.ultraHdrSize
+            DownloadQuality.QHD_2K -> metadata.qhd2kSize
+            DownloadQuality.HD_STANDARD -> metadata.standardHdSize
+            DownloadQuality.NORMAL_720P -> metadata.normal720pSize
+            DownloadQuality.LOW_480P -> metadata.low480pSize
+            DownloadQuality.AUDIO_ONLY, DownloadQuality.AUDIO_HIGH_SOUND, DownloadQuality.AUDIO_VFX_SOUND -> 4_500_000L
+            DownloadQuality.COVER_IMAGE, DownloadQuality.PHOTO_SLIDE_ULTRA -> 2_500_000L
+        }
 
         _activeDownload.value = ActiveDownload(
             videoId = metadata.id,
@@ -377,57 +447,101 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             quality = quality,
             progress = 0f,
             bytesDownloaded = 0L,
-            totalBytes = when (quality) {
-                DownloadQuality.ULTRA_8K_120FPS -> metadata.ultra8kSize
-                DownloadQuality.HDR_ULTRA -> metadata.ultraHdrSize
-                DownloadQuality.HD_STANDARD -> metadata.standardHdSize
-                DownloadQuality.NORMAL_720P -> metadata.normal720pSize
-                DownloadQuality.LOW_480P -> metadata.low480pSize
-                DownloadQuality.AUDIO_ONLY, DownloadQuality.AUDIO_HIGH_SOUND, DownloadQuality.AUDIO_VFX_SOUND -> 4_500_000L
-                DownloadQuality.COVER_IMAGE, DownloadQuality.PHOTO_SLIDE_ULTRA -> 2_500_000L
-            },
+            totalBytes = expectedSize,
             speedBytesPerSec = 0L,
-            etaSeconds = 0
+            etaSeconds = 0,
+            status = DownloadStatus.CONNECTING,
+            activeConnections = if (_turboSpeedEnabled.value) _deviceCapabilities.value.recommendedParallelConnections else 1,
+            statusMessage = "Initializing 8K Ultra Engine...",
+            qualitySpecLabel = specLabel
         )
         _isDownloadModalVisible.value = true
+
+        launchDownloadExecution(task)
+    }
+
+    private fun launchDownloadExecution(task: PendingDownloadTask) {
+        currentDownloadJob?.cancel()
+        val handle = DownloadControlHandle()
+        currentControlHandle = handle
+        _isDownloading.value = true
+
+        val isAudio = task.quality == DownloadQuality.AUDIO_ONLY ||
+            task.quality == DownloadQuality.AUDIO_HIGH_SOUND ||
+            task.quality == DownloadQuality.AUDIO_VFX_SOUND
 
         currentDownloadJob = viewModelScope.launch {
             try {
                 val result = repository.downloadManager.download(
-                    url = downloadUrl,
-                    targetFilename = filename,
-                    quality = quality
-                ) { prog, downloaded, total, speed, eta ->
+                    url = task.downloadUrl,
+                    targetFilename = task.filename,
+                    quality = task.quality,
+                    separateAudioUrl = task.separateAudioUrl,
+                    enableParallel = _turboSpeedEnabled.value,
+                    controlHandle = handle
+                ) { status, prog, downloaded, total, speed, eta, connections, retries, msg ->
                     _activeDownload.value = _activeDownload.value?.copy(
+                        status = status,
                         progress = prog,
                         bytesDownloaded = downloaded,
-                        totalBytes = total,
+                        totalBytes = total.coerceAtLeast(downloaded),
                         speedBytesPerSec = speed,
-                        etaSeconds = eta
+                        etaSeconds = eta,
+                        activeConnections = connections,
+                        retryCount = retries,
+                        statusMessage = msg,
+                        errorMessage = null
                     )
                 }
 
                 result.onSuccess { downloadResult ->
+                    val savedPath = downloadResult.finalPathOrUri.ifBlank {
+                        downloadResult.file?.absolutePath.orEmpty()
+                    }
                     _activeDownload.value = _activeDownload.value?.copy(
                         progress = 1.0f,
                         isCompleted = true,
-                        localFilePath = downloadResult.file.absolutePath,
-                        speedBytesPerSec = 0L
+                        status = DownloadStatus.COMPLETED,
+                        localFilePath = savedPath,
+                        mediaStoreUri = downloadResult.contentUri?.toString(),
+                        bytesDownloaded = downloadResult.fileSizeBytes,
+                        totalBytes = downloadResult.fileSizeBytes,
+                        speedBytesPerSec = 0L,
+                        statusMessage = downloadResult.storageLocationText.ifBlank { "Saved to Device Gallery" },
+                        errorMessage = null
                     )
 
-                    repository.saveDownloadRecord(metadata, quality, downloadResult.file)
+                    repository.saveDownloadRecord(
+                        metadata = task.metadata,
+                        quality = task.quality,
+                        fileSizeBytes = downloadResult.fileSizeBytes,
+                        localPathOrUri = savedPath,
+                        mediaStoreUri = downloadResult.contentUri?.toString().orEmpty()
+                    )
 
                     val destinationLabel = when {
                         isAudio -> "Music/TikSave (Music Player ready)"
-                        quality == DownloadQuality.COVER_IMAGE || quality == DownloadQuality.PHOTO_SLIDE_ULTRA -> "Pictures/TikSave (Gallery ready)"
+                        task.quality == DownloadQuality.COVER_IMAGE || task.quality == DownloadQuality.PHOTO_SLIDE_ULTRA -> "Pictures/TikSave (Gallery ready)"
                         else -> "Movies/TikSave (Gallery ready)"
                     }
                     _toastEvents.emit("✅ Download complete! Saved to $destinationLabel")
                 }.onFailure { err ->
-                    _activeDownload.value = _activeDownload.value?.copy(
-                        errorMessage = err.localizedMessage ?: "Download failed"
-                    )
-                    _toastEvents.emit("Download failed: ${err.localizedMessage}")
+                    if (err is DownloadPausedException || handle.isPaused.get()) {
+                        _activeDownload.value = _activeDownload.value?.copy(
+                            status = DownloadStatus.PAUSED,
+                            speedBytesPerSec = 0L,
+                            statusMessage = "Paused • Resume anytime from exact byte offset",
+                            errorMessage = null
+                        )
+                    } else if (err !is CancellationException) {
+                        _activeDownload.value = _activeDownload.value?.copy(
+                            status = DownloadStatus.FAILED,
+                            speedBytesPerSec = 0L,
+                            errorMessage = err.localizedMessage ?: "Download failed",
+                            statusMessage = err.localizedMessage ?: "Download interrupted"
+                        )
+                        _toastEvents.emit("Download failed: ${err.localizedMessage}")
+                    }
                 }
             } finally {
                 _isDownloading.value = false
@@ -435,8 +549,45 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun pauseActiveDownload() {
+        val current = _activeDownload.value ?: return
+        if (current.isCompleted || current.status == DownloadStatus.PAUSED) return
+        currentControlHandle?.pause()
+        _isDownloading.value = false
+        _activeDownload.value = current.copy(
+            status = DownloadStatus.PAUSED,
+            speedBytesPerSec = 0L,
+            statusMessage = "Paused • Resumable byte chunks preserved on disk"
+        )
+        showToast("⏸ Download paused")
+    }
+
+    fun resumeActiveDownload() {
+        val task = pendingTask ?: return
+        if (_isDownloading.value) return
+        _activeDownload.value = _activeDownload.value?.copy(
+            status = DownloadStatus.CONNECTING,
+            errorMessage = null,
+            statusMessage = "Resuming from saved byte offset..."
+        )
+        launchDownloadExecution(task)
+    }
+
+    fun retryActiveDownload() {
+        val task = pendingTask ?: return
+        if (_isDownloading.value) return
+        _activeDownload.value = _activeDownload.value?.copy(
+            status = DownloadStatus.CONNECTING,
+            errorMessage = null,
+            statusMessage = "Retrying stream transfer..."
+        )
+        launchDownloadExecution(task)
+    }
+
     fun cancelActiveDownload() {
+        currentControlHandle?.cancel()
         currentDownloadJob?.cancel()
+        pendingTask = null
         _isDownloading.value = false
         _activeDownload.value = null
         _isDownloadModalVisible.value = false
@@ -464,8 +615,28 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun deleteItem(item: DownloadItem) {
         viewModelScope.launch {
-            repository.deleteDownload(item.id, item.localFilePath)
-            _toastEvents.emit("Deleted from library")
+            when (val outcome = repository.deleteDownload(item)) {
+                is DeleteOutcome.Deleted ->
+                    _toastEvents.emit("Deleted from Library & Device Gallery")
+                is DeleteOutcome.PartialOrMissing ->
+                    _toastEvents.emit("Removed from Library")
+                is DeleteOutcome.NeedsPermission -> {
+                    _pendingDeleteIntentSender.value = Pair(outcome.intentSender, outcome.item)
+                }
+            }
+        }
+    }
+
+    fun onDeletePermissionResult(granted: Boolean) {
+        val pending = _pendingDeleteIntentSender.value ?: return
+        _pendingDeleteIntentSender.value = null
+        viewModelScope.launch {
+            if (granted) {
+                repository.completePendingDelete(pending.second)
+                _toastEvents.emit("Deleted from Library & Device Gallery")
+            } else {
+                _toastEvents.emit("Gallery file permission denied — kept item in Library")
+            }
         }
     }
 
@@ -477,37 +648,23 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun clearAllHistory() {
         viewModelScope.launch {
-            repository.clearHistory()
-            _toastEvents.emit("Download library cleared")
+            val count = repository.clearHistory()
+            _toastEvents.emit("Cleared $count item(s) from Library & Device Storage")
         }
     }
 
     fun clearCache() {
         viewModelScope.launch {
             val freedBytes = withContext(Dispatchers.IO) {
-                var total = 0L
-                val cacheDir = getApplication<Application>().cacheDir
-                cacheDir.listFiles()?.forEach { file ->
-                    if (file.name != "TikSave-Update.apk") {
-                        total += dirSize(file)
-                        file.deleteRecursively()
-                    }
-                }
-                total
+                UltraVideoEngine.optimizeStorage(getApplication())
             }
             val msg = if (freedBytes > 0) {
-                "Cleaned ${FormatUtils.formatBytes(freedBytes)} of temporary cache"
+                "Optimized storage: freed ${FormatUtils.formatBytes(freedBytes)} without losing saved video quality"
             } else {
-                "Stream cache is already clean"
+                "Storage & temp stream cache already optimized"
             }
             _toastEvents.emit(msg)
         }
-    }
-
-    private fun dirSize(file: File): Long {
-        if (!file.exists()) return 0L
-        if (file.isFile) return file.length()
-        return file.listFiles()?.sumOf { dirSize(it) } ?: 0L
     }
 
     // AI Studio methods
@@ -608,6 +765,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
 
         currentDownloadJob?.cancel()
+        val handle = DownloadControlHandle()
+        currentControlHandle = handle
         _isDownloading.value = true
         _isDownloadModalVisible.value = true
 
@@ -620,13 +779,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             bytesDownloaded = 0L,
             totalBytes = (totalImages * 2_500_000L),
             speedBytesPerSec = 0L,
-            etaSeconds = 0
+            etaSeconds = 0,
+            status = DownloadStatus.DOWNLOADING,
+            statusMessage = "Downloading $totalImages original photo slides..."
         )
 
         currentDownloadJob = viewModelScope.launch {
             try {
                 var successfulCount = 0
                 val cleanTitle = metadata.title.replace(Regex("[^a-zA-Z0-9_-]"), "_").take(20)
+                var lastSavedPath = ""
 
                 for ((index, imgUrl) in metadata.images.withIndex()) {
                     val slideNumber = index + 1
@@ -635,7 +797,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     val slideMeta = metadata.copy(
                         id = "${metadata.id}_slide_$slideNumber",
                         title = "${metadata.title} - Slide #$slideNumber",
-                        ultraHdrUrl = imgUrl,
                         standardHdUrl = imgUrl,
                         images = listOf(imgUrl)
                     )
@@ -643,27 +804,44 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     val result = repository.downloadManager.download(
                         url = imgUrl,
                         targetFilename = filename,
-                        quality = DownloadQuality.PHOTO_SLIDE_ULTRA
-                    ) { prog, downloaded, _, speed, eta ->
+                        quality = DownloadQuality.PHOTO_SLIDE_ULTRA,
+                        enableParallel = false,
+                        controlHandle = handle
+                    ) { status, prog, downloaded, _, speed, eta, conns, retries, _ ->
                         val overallProgress = (index.toFloat() + prog) / totalImages.toFloat()
                         _activeDownload.value = _activeDownload.value?.copy(
+                            status = status,
                             progress = overallProgress.coerceIn(0f, 1f),
                             bytesDownloaded = (index * 2_500_000L) + downloaded,
                             speedBytesPerSec = speed,
-                            etaSeconds = eta
+                            etaSeconds = eta,
+                            activeConnections = conns,
+                            retryCount = retries,
+                            statusMessage = "Saving slide $slideNumber of $totalImages..."
                         )
                     }
 
                     result.onSuccess { res ->
                         successfulCount++
-                        repository.saveDownloadRecord(slideMeta, DownloadQuality.PHOTO_SLIDE_ULTRA, res.file)
+                        val path = res.finalPathOrUri.ifBlank { res.file?.absolutePath.orEmpty() }
+                        lastSavedPath = path
+                        repository.saveDownloadRecord(
+                            metadata = slideMeta,
+                            quality = DownloadQuality.PHOTO_SLIDE_ULTRA,
+                            fileSizeBytes = res.fileSizeBytes,
+                            localPathOrUri = path,
+                            mediaStoreUri = res.contentUri?.toString().orEmpty()
+                        )
                     }
                 }
 
                 _activeDownload.value = _activeDownload.value?.copy(
                     progress = 1.0f,
                     isCompleted = true,
-                    speedBytesPerSec = 0L
+                    status = DownloadStatus.COMPLETED,
+                    localFilePath = lastSavedPath.ifBlank { null },
+                    speedBytesPerSec = 0L,
+                    statusMessage = "Saved $successfulCount photos to Pictures/TikSave"
                 )
                 _toastEvents.emit("✅ Saved all $successfulCount photos to Gallery (Pictures/TikSave)!")
             } catch (e: Exception) {
@@ -678,13 +856,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val slideMeta = metadata.copy(
             id = "${metadata.id}_slide_$slideNumber",
             title = "${metadata.title} - Slide #$slideNumber",
-            ultraHdrUrl = slideUrl,
             standardHdUrl = slideUrl,
             images = listOf(slideUrl)
         )
         startDownload(slideMeta, DownloadQuality.PHOTO_SLIDE_ULTRA)
         viewModelScope.launch {
-            _toastEvents.emit("📸 Saving Slide #$slideNumber in 8K HDR+ Ultra...")
+            _toastEvents.emit("📸 Saving Slide #$slideNumber in original resolution...")
         }
     }
 
@@ -762,7 +939,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _isInstallingUpdate.value = false
     }
 
-    // ==================== v1.1.9 Multi-Link Batch Queue Saver ====================
+    // ==================== Multi-Link Batch Queue Saver ====================
 
     fun onBatchInputChange(text: String) {
         _batchInputText.value = text
@@ -840,16 +1017,21 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     if (extraction is ExtractionState.Success) {
                         val meta = extraction.metadata
                         val isAudio = targetQuality == DownloadQuality.AUDIO_ONLY ||
-                                targetQuality == DownloadQuality.AUDIO_HIGH_SOUND ||
-                                targetQuality == DownloadQuality.AUDIO_VFX_SOUND
+                            targetQuality == DownloadQuality.AUDIO_HIGH_SOUND ||
+                            targetQuality == DownloadQuality.AUDIO_VFX_SOUND
+
+                        val effectiveQuality = when {
+                            meta.isPhotoSlide && !isAudio -> DownloadQuality.PHOTO_SLIDE_ULTRA
+                            isAudio -> targetQuality
+                            targetQuality == DownloadQuality.ULTRA_8K_120FPS && !meta.hasGenuine8k ->
+                                meta.bestStreamOption?.quality ?: DownloadQuality.HD_STANDARD
+                            else -> targetQuality
+                        }
 
                         val downloadUrl = when {
                             meta.isPhotoSlide && !isAudio -> meta.images.firstOrNull() ?: meta.coverUrl
-                            targetQuality == DownloadQuality.ULTRA_8K_120FPS -> meta.ultra8kUrl.ifBlank { meta.ultraHdrUrl }
-                            targetQuality == DownloadQuality.HDR_ULTRA -> meta.ultraHdrUrl.ifBlank { meta.standardHdUrl }
-                            targetQuality == DownloadQuality.HD_STANDARD -> meta.standardHdUrl
-                            isAudio -> meta.audioUrl.ifBlank { meta.standardHdUrl }
-                            else -> meta.ultraHdrUrl.ifBlank { meta.standardHdUrl }
+                            isAudio -> meta.audioUrl.ifBlank { meta.bestVideoUrl }
+                            else -> meta.resolveOption(effectiveQuality)?.videoUrl ?: meta.bestVideoUrl
                         }
 
                         if (downloadUrl.isNotBlank()) {
@@ -868,16 +1050,20 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                             val dlRes = repository.downloadManager.download(
                                 url = downloadUrl,
                                 targetFilename = filename,
-                                quality = if (meta.isPhotoSlide && !isAudio) DownloadQuality.PHOTO_SLIDE_ULTRA else targetQuality
-                            ) { _, _, _, _, _ -> }
+                                quality = effectiveQuality,
+                                enableParallel = _turboSpeedEnabled.value
+                            ) { _, _, _, _, _, _, _, _, _ -> }
 
                             if (dlRes.isSuccess) {
-                                val file = dlRes.getOrNull()?.file
-                                if (file != null) {
+                                val res = dlRes.getOrNull()
+                                if (res != null) {
+                                    val savedPath = res.finalPathOrUri.ifBlank { res.file?.absolutePath.orEmpty() }
                                     repository.saveDownloadRecord(
-                                        meta,
-                                        if (meta.isPhotoSlide && !isAudio) DownloadQuality.PHOTO_SLIDE_ULTRA else targetQuality,
-                                        file
+                                        metadata = meta,
+                                        quality = effectiveQuality,
+                                        fileSizeBytes = res.fileSizeBytes,
+                                        localPathOrUri = savedPath,
+                                        mediaStoreUri = res.contentUri?.toString().orEmpty()
                                     )
                                 }
                                 completed++
@@ -906,8 +1092,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     failedCount = failed,
                     isFinished = true
                 )
-                showToast("✅ Batch Queue finished: $completed of ${urls.size} saved to Library!")
-            } catch (_: kotlinx.coroutines.CancellationException) {
+                showToast("✅ Batch Queue finished: $completed of ${urls.size} saved to Library & Gallery!")
+            } catch (_: CancellationException) {
                 _batchState.value = null
             }
         }

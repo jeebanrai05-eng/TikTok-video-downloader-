@@ -131,8 +131,8 @@ fun SettingsScreen(
                     SettingToggleRow(
                         icon = Icons.Default.Bolt,
                         iconTint = NeonCyan,
-                        title = "8K 120FPS Extreme Stream Boost",
-                        subtitle = "Default to maximum resolution watermark-free TikTok stream",
+                        title = "8K / 4K Max Original Priority",
+                        subtitle = "Auto-select highest genuine resolution available in source",
                         checked = ultra8k120FpsEnabled,
                         onCheckedChange = onUltra8k120FpsChange
                     )
@@ -142,8 +142,8 @@ fun SettingsScreen(
                     SettingToggleRow(
                         icon = Icons.Default.HighQuality,
                         iconTint = HdrGold,
-                        title = "HDR+ Ultra Bitrate Priority",
-                        subtitle = "Request highest original bitrate from TikTok CDN",
+                        title = "HDR & 60FPS Bitrate Priority",
+                        subtitle = "Request highest bitrate + original FPS from TikTok CDN",
                         checked = hdrBoostEnabled,
                         onCheckedChange = onHdrBoostChange
                     )
@@ -153,8 +153,8 @@ fun SettingsScreen(
                     SettingToggleRow(
                         icon = Icons.Default.Speed,
                         iconTint = NeonCyan,
-                        title = "Turbo Speed Engine",
-                        subtitle = "Multi-stage CDN downloader with real-time speed telemetry",
+                        title = "Adaptive Parallel Turbo Engine",
+                        subtitle = "Multi-connection HTTP Range acceleration with auto-retry",
                         checked = turboSpeedEnabled,
                         onCheckedChange = onTurboSpeedChange
                     )
@@ -240,7 +240,7 @@ fun SettingsScreen(
                     ) {
                         Icon(Icons.Default.CleaningServices, contentDescription = null, modifier = Modifier.size(18.dp), tint = NeonCyan)
                         Spacer(modifier = Modifier.width(8.dp))
-                        Text("Clear Temporary Stream Cache")
+                        Text("Optimize Storage & Clean Temp Chunks")
                     }
                 }
             }
@@ -294,7 +294,7 @@ fun SettingsScreen(
                                 color = Color.White
                             )
                             Text(
-                                text = "Build ${BuildConfig.VERSION_CODE} • Pure TikTok 8K 120FPS & AI Studio",
+                                text = "Build ${BuildConfig.VERSION_CODE} • 8K Ultra Video Engine & AI Studio",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = TextSecondary
                             )

@@ -15,9 +15,10 @@ data class DownloadItem(
     val coverUrl: String,
     val videoUrl: String,
     val localFilePath: String,
-    val quality: String, // HDR_ULTRA, HD_STANDARD, AUDIO_ONLY, COVER_IMAGE
+    val quality: String,
     val fileSizeBytes: Long,
     val durationSeconds: Int,
     val downloadedAtMillis: Long = System.currentTimeMillis(),
-    val isFavorite: Boolean = false
+    val isFavorite: Boolean = false,
+    val mediaStoreUri: String = ""
 )

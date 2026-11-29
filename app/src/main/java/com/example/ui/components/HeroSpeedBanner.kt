@@ -1,6 +1,7 @@
 package com.example.ui.components
 
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
@@ -9,6 +10,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -19,13 +21,15 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.MusicNote
-import androidx.compose.material.icons.filled.Schedule
+import androidx.compose.material.icons.filled.GraphicEq
+import androidx.compose.material.icons.filled.Memory
+import androidx.compose.material.icons.filled.SdStorage
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -38,42 +42,72 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.data.engine.DeviceHardwareCapabilities
 import com.example.ui.theme.ElectricBlue
 import com.example.ui.theme.HdrGold
 import com.example.ui.theme.NeonCyan
 import com.example.ui.theme.NeonMagenta
+import com.example.ui.theme.ObsidianSurfaceVariant
 import com.example.ui.theme.SuccessGreen
+import com.example.ui.theme.TextSecondary
 import com.example.ui.theme.UltraPurple
 
 /**
- * Lightweight, AMOLED-optimized Hero Banner matching the Vibrant Pro dashboard layout.
- * Uses simple gradients and Canvas grid lines without expensive blur passes for smooth 60fps on low-end devices.
+ * 8K Ultra Video Engine Dashboard Banner.
+ * Renders a futuristic engine activation core, live hardware codec/HDR/parallel telemetry,
+ * and genuine resolution detection indicators optimized for 60fps across all devices.
  */
 @Composable
-fun HeroSpeedBanner(modifier: Modifier = Modifier) {
-    val infiniteTransition = rememberInfiniteTransition(label = "hero_pulse")
+fun HeroSpeedBanner(
+    deviceCapabilities: DeviceHardwareCapabilities = DeviceHardwareCapabilities(
+        supportsHevcHw = true,
+        supportsAv1Hw = false,
+        supportsH264Hw = true,
+        supports8kHwDecode = false,
+        supports4kHwDecode = true,
+        supportsHdr10 = false,
+        recommendedParallelConnections = 4,
+        maxCodecSummary = "4K HW • HEVC"
+    ),
+    isEngineActive: Boolean = false,
+    modifier: Modifier = Modifier
+) {
+    val infiniteTransition = rememberInfiniteTransition(label = "ultra_engine_anim")
     val beaconScale by infiniteTransition.animateFloat(
-        initialValue = 0.85f,
-        targetValue = 1.25f,
+        initialValue = 0.86f,
+        targetValue = 1.24f,
         animationSpec = infiniteRepeatable(
-            animation = tween(1000, easing = FastOutSlowInEasing),
+            animation = tween(if (isEngineActive) 550 else 1000, easing = FastOutSlowInEasing),
             repeatMode = RepeatMode.Reverse
         ),
         label = "beacon_scale"
     )
     val borderGlow by infiniteTransition.animateFloat(
-        initialValue = 0.40f,
-        targetValue = 0.85f,
+        initialValue = 0.42f,
+        targetValue = 0.90f,
         animationSpec = infiniteRepeatable(
-            animation = tween(1800, easing = FastOutSlowInEasing),
+            animation = tween(1700, easing = FastOutSlowInEasing),
             repeatMode = RepeatMode.Reverse
         ),
         label = "border_glow"
+    )
+    val coreOrbit by infiniteTransition.animateFloat(
+        initialValue = 0f,
+        targetValue = 360f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(if (isEngineActive) 1500 else 4200, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "core_orbit"
     )
 
     Box(
@@ -81,12 +115,12 @@ fun HeroSpeedBanner(modifier: Modifier = Modifier) {
             .fillMaxWidth()
             .clip(RoundedCornerShape(22.dp))
             .border(
-                width = 1.2.dp,
+                width = 1.3.dp,
                 brush = Brush.horizontalGradient(
                     listOf(
                         NeonCyan.copy(alpha = borderGlow),
                         ElectricBlue.copy(alpha = borderGlow * 0.85f),
-                        NeonMagenta.copy(alpha = borderGlow * 0.75f)
+                        NeonMagenta.copy(alpha = borderGlow * 0.80f)
                     )
                 ),
                 shape = RoundedCornerShape(22.dp)
@@ -94,14 +128,14 @@ fun HeroSpeedBanner(modifier: Modifier = Modifier) {
             .background(
                 Brush.linearGradient(
                     colors = listOf(
-                        Color(0xFF0A1429),
+                        Color(0xFF0A152C),
                         Color(0xFF070C1A),
-                        Color(0xFF140A20)
+                        Color(0xFF160B24)
                     )
                 )
             )
+            .testTag("ultra_engine_dashboard")
     ) {
-        // Lightweight Canvas tech grid + soft corner glows (zero heavy blur overdraw)
         Canvas(modifier = Modifier.matchParentSize()) {
             val step = 24.dp.toPx()
             val gridColor = Color.White.copy(alpha = 0.045f)
@@ -116,15 +150,14 @@ fun HeroSpeedBanner(modifier: Modifier = Modifier) {
                 y += step
             }
 
-            // Subtle ambient corner highlights
             drawCircle(
                 brush = Brush.radialGradient(
-                    colors = listOf(NeonCyan.copy(alpha = 0.20f), Color.Transparent),
-                    center = Offset(size.width * 0.90f, size.height * 0.14f),
+                    colors = listOf(NeonCyan.copy(alpha = 0.22f), Color.Transparent),
+                    center = Offset(size.width * 0.88f, size.height * 0.16f),
                     radius = size.width * 0.45f
                 ),
                 radius = size.width * 0.45f,
-                center = Offset(size.width * 0.90f, size.height * 0.14f)
+                center = Offset(size.width * 0.88f, size.height * 0.16f)
             )
             drawCircle(
                 brush = Brush.radialGradient(
@@ -135,15 +168,6 @@ fun HeroSpeedBanner(modifier: Modifier = Modifier) {
                 radius = size.width * 0.45f,
                 center = Offset(size.width * 0.12f, size.height * 0.88f)
             )
-            drawCircle(
-                brush = Brush.radialGradient(
-                    colors = listOf(UltraPurple.copy(alpha = 0.14f), Color.Transparent),
-                    center = Offset(size.width * 0.52f, size.height * 0.48f),
-                    radius = size.width * 0.40f
-                ),
-                radius = size.width * 0.40f,
-                center = Offset(size.width * 0.52f, size.height * 0.48f)
-            )
         }
 
         Column(
@@ -151,7 +175,7 @@ fun HeroSpeedBanner(modifier: Modifier = Modifier) {
                 .fillMaxWidth()
                 .padding(16.dp)
         ) {
-            // Top badges row
+            // Top Badges Row
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -160,26 +184,30 @@ fun HeroSpeedBanner(modifier: Modifier = Modifier) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier
-                        .background(HdrGold.copy(alpha = 0.14f), RoundedCornerShape(50))
-                        .border(1.dp, HdrGold.copy(alpha = 0.65f), RoundedCornerShape(50))
+                        .background(HdrGold.copy(alpha = 0.15f), RoundedCornerShape(50))
+                        .border(1.dp, HdrGold.copy(alpha = 0.72f), RoundedCornerShape(50))
                         .padding(horizontal = 10.dp, vertical = 4.dp)
+                        .testTag("badge_8k_engine")
                 ) {
                     Box(
                         modifier = Modifier
-                            .background(HdrGold.copy(alpha = 0.25f), RoundedCornerShape(4.dp))
-                            .padding(horizontal = 4.dp, vertical = 1.dp)
+                            .background(
+                                Brush.horizontalGradient(listOf(HdrGold, NeonMagenta)),
+                                RoundedCornerShape(4.dp)
+                            )
+                            .padding(horizontal = 5.dp, vertical = 1.dp)
                     ) {
                         Text(
-                            text = "HD",
+                            text = "8K",
                             style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Black),
-                            color = HdrGold,
+                            color = Color(0xFF040914),
                             fontSize = 9.sp
                         )
                     }
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(
-                        text = "8K 120FPS ENGINE",
-                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                        text = "ULTRA VIDEO ENGINE",
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold),
                         color = HdrGold,
                         letterSpacing = 0.6.sp,
                         fontSize = 10.sp
@@ -189,8 +217,15 @@ fun HeroSpeedBanner(modifier: Modifier = Modifier) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier
-                        .background(NeonCyan.copy(alpha = 0.14f), CircleShape)
-                        .border(1.dp, NeonCyan.copy(alpha = 0.55f), CircleShape)
+                        .background(
+                            if (isEngineActive) SuccessGreen.copy(alpha = 0.16f) else NeonCyan.copy(alpha = 0.14f),
+                            CircleShape
+                        )
+                        .border(
+                            1.dp,
+                            if (isEngineActive) SuccessGreen.copy(alpha = 0.75f) else NeonCyan.copy(alpha = 0.55f),
+                            CircleShape
+                        )
                         .padding(horizontal = 10.dp, vertical = 4.dp)
                 ) {
                     Box(
@@ -198,77 +233,172 @@ fun HeroSpeedBanner(modifier: Modifier = Modifier) {
                             .size(7.dp)
                             .scale(beaconScale)
                             .alpha(borderGlow)
-                            .background(NeonCyan, CircleShape)
+                            .background(if (isEngineActive) SuccessGreen else NeonCyan, CircleShape)
                     )
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(
-                        text = "Turbo TikTok CDN",
+                        text = if (isEngineActive) "Engine Processing" else "${deviceCapabilities.recommendedParallelConnections}x Turbo Ready",
                         style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                        color = NeonCyan,
+                        color = if (isEngineActive) SuccessGreen else NeonCyan,
                         fontSize = 10.sp
                     )
                 }
             }
 
-            Spacer(modifier = Modifier.height(16.dp))
+            Spacer(modifier = Modifier.height(14.dp))
 
-            // Main Title + Neon Music Circle
+            // Main Title + Futuristic Animated 8K Reactor Core
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(
-                    text = "TikTok No-Watermark Saver",
-                    style = MaterialTheme.typography.titleLarge.copy(
-                        fontWeight = FontWeight.ExtraBold,
-                        letterSpacing = (-0.4).sp
-                    ),
-                    color = Color.White,
-                    modifier = Modifier.weight(1f)
-                )
-                Spacer(modifier = Modifier.width(10.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "TikTok Master Saver",
+                        style = MaterialTheme.typography.titleLarge.copy(
+                            fontWeight = FontWeight.ExtraBold,
+                            letterSpacing = (-0.4).sp
+                        ),
+                        color = Color.White
+                    )
+                    Spacer(modifier = Modifier.height(3.dp))
+                    Text(
+                        text = "Genuine 8K • 4K • 2K • 1080p60 HDR + Lossless Muxer",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = TextSecondary
+                    )
+                }
+
+                Spacer(modifier = Modifier.width(12.dp))
+
                 Box(
-                    modifier = Modifier
-                        .size(42.dp)
-                        .background(NeonMagenta.copy(alpha = 0.18f), CircleShape)
-                        .border(1.3.dp, NeonMagenta.copy(alpha = 0.8f), CircleShape),
+                    modifier = Modifier.size(54.dp),
                     contentAlignment = Alignment.Center
                 ) {
-                    Icon(
-                        imageVector = Icons.Default.MusicNote,
-                        contentDescription = "TikTok Audio",
-                        tint = NeonMagenta,
-                        modifier = Modifier.size(21.dp)
-                    )
+                    Canvas(modifier = Modifier.matchParentSize()) {
+                        val inset = 3.dp.toPx()
+                        val arcSize = Size(size.width - inset * 2, size.height - inset * 2)
+                        drawArc(
+                            brush = Brush.sweepGradient(
+                                listOf(NeonCyan, NeonMagenta, HdrGold, NeonCyan)
+                            ),
+                            startAngle = coreOrbit,
+                            sweepAngle = 250f,
+                            useCenter = false,
+                            topLeft = Offset(inset, inset),
+                            size = arcSize,
+                            style = Stroke(width = 2.6.dp.toPx(), cap = StrokeCap.Round)
+                        )
+                        drawArc(
+                            color = UltraPurple.copy(alpha = 0.55f),
+                            startAngle = -coreOrbit * 1.4f,
+                            sweepAngle = 140f,
+                            useCenter = false,
+                            topLeft = Offset(inset * 2.4f, inset * 2.4f),
+                            size = Size(size.width - inset * 4.8f, size.height - inset * 4.8f),
+                            style = Stroke(width = 1.6.dp.toPx(), cap = StrokeCap.Round)
+                        )
+                    }
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text(
+                            text = "8K",
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Black,
+                            color = Color.White,
+                            lineHeight = 13.sp
+                        )
+                        Text(
+                            text = "CORE",
+                            fontSize = 7.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = NeonCyan,
+                            letterSpacing = 0.6.sp
+                        )
+                    }
                 }
             }
 
-            Spacer(modifier = Modifier.height(14.dp))
-            HorizontalDivider(color = Color.White.copy(alpha = 0.10f))
+            Spacer(modifier = Modifier.height(12.dp))
+
+            // Hardware & Engine Telemetry Strip
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                EngineTelemetryChip(
+                    icon = Icons.Default.Memory,
+                    text = deviceCapabilities.maxCodecSummary,
+                    tint = NeonCyan
+                )
+                EngineTelemetryChip(
+                    icon = Icons.Default.Bolt,
+                    text = "${deviceCapabilities.recommendedParallelConnections}x Parallel Range",
+                    tint = HdrGold
+                )
+                EngineTelemetryChip(
+                    icon = Icons.Default.GraphicEq,
+                    text = "Lossless V+A Mux",
+                    tint = NeonMagenta
+                )
+                EngineTelemetryChip(
+                    icon = Icons.Default.SdStorage,
+                    text = "Zero-Dup Storage",
+                    tint = SuccessGreen
+                )
+            }
+
+            Spacer(modifier = Modifier.height(12.dp))
+            HorizontalDivider(color = Color.White.copy(alpha = 0.08f))
             Spacer(modifier = Modifier.height(10.dp))
 
-            // Feature highlights strip
+            // Authentic Quality Guarantee Row
             Row(
-                horizontalArrangement = Arrangement.spacedBy(16.dp),
+                horizontalArrangement = Arrangement.spacedBy(14.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Default.CheckCircle, contentDescription = null, tint = SuccessGreen, modifier = Modifier.size(14.dp))
                     Spacer(modifier = Modifier.width(5.dp))
-                    Text("Zero Logo", style = MaterialTheme.typography.bodySmall, color = Color.White.copy(alpha = 0.92f), fontWeight = FontWeight.Medium)
+                    Text("Zero Watermark", style = MaterialTheme.typography.bodySmall, color = Color.White.copy(alpha = 0.92f), fontWeight = FontWeight.Medium)
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Default.Bolt, contentDescription = null, tint = NeonMagenta, modifier = Modifier.size(14.dp))
+                    Icon(Icons.Default.CheckCircle, contentDescription = null, tint = NeonCyan, modifier = Modifier.size(14.dp))
                     Spacer(modifier = Modifier.width(5.dp))
-                    Text("Photo Slides", style = MaterialTheme.typography.bodySmall, color = Color.White.copy(alpha = 0.92f), fontWeight = FontWeight.Medium)
+                    Text("True Source Specs", style = MaterialTheme.typography.bodySmall, color = Color.White.copy(alpha = 0.92f), fontWeight = FontWeight.Medium)
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Default.Schedule, contentDescription = null, tint = HdrGold, modifier = Modifier.size(14.dp))
+                    Icon(Icons.Default.CheckCircle, contentDescription = null, tint = HdrGold, modifier = Modifier.size(14.dp))
                     Spacer(modifier = Modifier.width(5.dp))
-                    Text("320kbps MP3", style = MaterialTheme.typography.bodySmall, color = Color.White.copy(alpha = 0.92f), fontWeight = FontWeight.Medium)
+                    Text("Pause/Resume", style = MaterialTheme.typography.bodySmall, color = Color.White.copy(alpha = 0.92f), fontWeight = FontWeight.Medium)
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun EngineTelemetryChip(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    text: String,
+    tint: Color
+) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier
+            .background(ObsidianSurfaceVariant, RoundedCornerShape(8.dp))
+            .border(1.dp, tint.copy(alpha = 0.35f), RoundedCornerShape(8.dp))
+            .padding(horizontal = 8.dp, vertical = 4.dp)
+    ) {
+        Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(13.dp))
+        Spacer(modifier = Modifier.width(5.dp))
+        Text(
+            text = text,
+            color = Color.White.copy(alpha = 0.92f),
+            fontSize = 10.sp,
+            fontWeight = FontWeight.SemiBold
+        )
     }
 }

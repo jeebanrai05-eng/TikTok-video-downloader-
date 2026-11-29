@@ -84,6 +84,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.data.engine.DeviceHardwareCapabilities
 import com.example.data.model.ActiveDownload
 import com.example.data.model.DownloadQuality
 import com.example.data.model.ExtractionState
@@ -126,10 +127,23 @@ fun DownloaderScreen(
     onDownloadPhotoSlide: (url: String, index: Int) -> Unit,
     activeDownload: ActiveDownload?,
     onCancelDownload: () -> Unit,
+    onPauseDownload: () -> Unit = {},
+    onResumeDownload: () -> Unit = {},
+    onRetryDownload: () -> Unit = {},
     onDismissActiveDownload: () -> Unit,
+    deviceCapabilities: DeviceHardwareCapabilities = DeviceHardwareCapabilities(
+        supportsHevcHw = true,
+        supportsAv1Hw = false,
+        supportsH264Hw = true,
+        supports8kHwDecode = false,
+        supports4kHwDecode = true,
+        supportsHdr10 = false,
+        recommendedParallelConnections = 4,
+        maxCodecSummary = "4K HW • HEVC"
+    ),
     batchInputText: String = "",
     onBatchInputChange: (String) -> Unit = {},
-    batchSelectedQuality: DownloadQuality = DownloadQuality.ULTRA_8K_120FPS,
+    batchSelectedQuality: DownloadQuality = DownloadQuality.HD_STANDARD,
     onBatchQualitySelected: (DownloadQuality) -> Unit = {},
     batchState: BatchDownloadState? = null,
     onPasteBatchClick: () -> Unit = {},
@@ -137,7 +151,7 @@ fun DownloaderScreen(
     onCancelBatchDownload: () -> Unit = {},
     onDismissBatchState: () -> Unit = {},
     isBatchFeatureHighlighted: Boolean = false,
-    highlightRemainingLabel: String = "v1.1.9 FEATURE",
+    highlightRemainingLabel: String = "v1.2.0 ENGINE",
     modifier: Modifier = Modifier
 ) {
     val focusManager = LocalFocusManager.current
@@ -150,9 +164,12 @@ fun DownloaderScreen(
         contentPadding = PaddingValues(top = 12.dp, bottom = 96.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
-        // Hero Banner
+        // 8K Ultra Video Engine Dashboard Banner
         item(key = "hero_banner") {
-            HeroSpeedBanner()
+            HeroSpeedBanner(
+                deviceCapabilities = deviceCapabilities,
+                isEngineActive = extractionState is ExtractionState.Analyzing || (activeDownload != null && !activeDownload.isCompleted)
+            )
         }
 
         // Clipboard auto-detect banner with spring animation
@@ -234,6 +251,9 @@ fun DownloaderScreen(
                     ActiveDownloadCard(
                         download = dl,
                         onCancel = onCancelDownload,
+                        onPause = onPauseDownload,
+                        onResume = onResumeDownload,
+                        onRetry = onRetryDownload,
                         onPlay = { filePath -> onPreviewClick(filePath, dl.title) },
                         onDismiss = onDismissActiveDownload
                     )
@@ -396,7 +416,7 @@ fun DownloaderScreen(
                         letterSpacing = 0.8.sp
                     )
                     Text(
-                        text = "8K / Photo Slides",
+                        text = "1080p60 / Photo Slides",
                         style = MaterialTheme.typography.labelSmall,
                         color = NeonCyan
                     )
@@ -794,9 +814,9 @@ private fun BatchQueueFeatureCard(
 
                     // Batch quality selector strip
                     val batchOptions = listOf(
-                        DownloadQuality.ULTRA_8K_120FPS to "8K 120FPS",
-                        DownloadQuality.HDR_ULTRA to "HDR+ Ultra",
-                        DownloadQuality.HD_STANDARD to "1080p HD",
+                        DownloadQuality.ULTRA_8K_120FPS to "Max 8K/4K",
+                        DownloadQuality.HDR_ULTRA to "4K Ultra",
+                        DownloadQuality.HD_STANDARD to "1080p Master",
                         DownloadQuality.AUDIO_ONLY to "320kbps MP3"
                     )
                     Row(

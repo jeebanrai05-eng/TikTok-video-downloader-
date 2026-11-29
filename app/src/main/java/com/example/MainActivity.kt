@@ -1,6 +1,7 @@
 package com.example
 
 import android.Manifest
+import android.app.Activity
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
@@ -10,6 +11,7 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.animation.AnimatedContent
@@ -24,6 +26,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
@@ -71,8 +74,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -176,10 +184,13 @@ fun TikSaveApp(viewModel: MainViewModel) {
     val isBatchFeatureHighlighted by viewModel.isBatchFeatureHighlighted.collectAsStateWithLifecycle()
     val highlightRemainingLabel by viewModel.highlightRemainingLabel.collectAsStateWithLifecycle()
 
+    val deviceCapabilities by viewModel.deviceCapabilities.collectAsStateWithLifecycle()
+    val pendingDeleteSender by viewModel.pendingDeleteIntentSender.collectAsStateWithLifecycle()
+
     val logoTransition = rememberInfiniteTransition(label = "logo_pulse")
     val logoScale by logoTransition.animateFloat(
-        initialValue = 0.92f,
-        targetValue = 1.08f,
+        initialValue = 0.94f,
+        targetValue = 1.06f,
         animationSpec = infiniteRepeatable(
             animation = tween(1400, easing = FastOutSlowInEasing),
             repeatMode = RepeatMode.Reverse
@@ -190,6 +201,22 @@ fun TikSaveApp(viewModel: MainViewModel) {
     val notificationLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
     ) { }
+
+    val deletePermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartIntentSenderForResult()
+    ) { result ->
+        viewModel.onDeletePermissionResult(result.resultCode == Activity.RESULT_OK)
+    }
+
+    LaunchedEffect(pendingDeleteSender) {
+        pendingDeleteSender?.let { (sender, _) ->
+            runCatching {
+                deletePermissionLauncher.launch(IntentSenderRequest.Builder(sender).build())
+            }.onFailure {
+                viewModel.onDeletePermissionResult(false)
+            }
+        }
+    }
 
     LaunchedEffect(Unit) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -218,21 +245,58 @@ fun TikSaveApp(viewModel: MainViewModel) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Box(
                             modifier = Modifier
-                                .size(34.dp)
+                                .size(36.dp)
                                 .scale(logoScale)
                                 .background(ObsidianSurface, CircleShape)
                                 .border(
                                     2.dp,
                                     Brush.sweepGradient(listOf(NeonCyan, NeonMagenta, SuccessGreen, NeonCyan)),
                                     CircleShape
-                                ),
+                                )
+                                .testTag("tiksave_ring_emblem"),
                             contentAlignment = Alignment.Center
                         ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(11.dp)
-                                    .background(NeonMagenta, CircleShape)
-                            )
+                            Canvas(modifier = Modifier.size(19.dp)) {
+                                val w = size.width
+                                val h = size.height
+                                fun notePath(dx: Float, dy: Float) = Path().apply {
+                                    // Stylized music note + save hook silhouette
+                                    moveTo(w * 0.56f + dx, h * 0.14f + dy)
+                                    lineTo(w * 0.56f + dx, h * 0.67f + dy)
+                                    cubicTo(
+                                        w * 0.56f + dx, h * 0.85f + dy,
+                                        w * 0.24f + dx, h * 0.88f + dy,
+                                        w * 0.22f + dx, h * 0.68f + dy
+                                    )
+                                    cubicTo(
+                                        w * 0.20f + dx, h * 0.52f + dy,
+                                        w * 0.39f + dx, h * 0.46f + dy,
+                                        w * 0.46f + dx, h * 0.52f + dy
+                                    )
+                                    moveTo(w * 0.56f + dx, h * 0.16f + dy)
+                                    cubicTo(
+                                        w * 0.61f + dx, h * 0.30f + dy,
+                                        w * 0.72f + dx, h * 0.36f + dy,
+                                        w * 0.82f + dx, h * 0.36f + dy
+                                    )
+                                }
+                                val stroke = Stroke(width = 2.4.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
+                                // Chromatic offset layers (Cyan + Magenta + Crisp White foreground)
+                                drawPath(notePath(-1.2f, -0.8f), color = NeonCyan, style = stroke)
+                                drawPath(notePath(1.2f, 0.8f), color = NeonMagenta, style = stroke)
+                                drawPath(notePath(0f, 0f), color = Color.White, style = stroke)
+                                // Subtle save chevron accent bottom-right
+                                val chevron = Path().apply {
+                                    moveTo(w * 0.70f, h * 0.68f)
+                                    lineTo(w * 0.80f, h * 0.79f)
+                                    lineTo(w * 0.90f, h * 0.68f)
+                                }
+                                drawPath(
+                                    chevron,
+                                    color = HdrGold,
+                                    style = Stroke(width = 1.6.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
+                                )
+                            }
                         }
                         Spacer(modifier = Modifier.width(10.dp))
                         Text(
@@ -449,7 +513,11 @@ fun TikSaveApp(viewModel: MainViewModel) {
                     },
                     activeDownload = activeDownload,
                     onCancelDownload = viewModel::cancelActiveDownload,
+                    onPauseDownload = viewModel::pauseActiveDownload,
+                    onResumeDownload = viewModel::resumeActiveDownload,
+                    onRetryDownload = viewModel::retryActiveDownload,
                     onDismissActiveDownload = viewModel::dismissActiveDownload,
+                    deviceCapabilities = deviceCapabilities,
                     batchInputText = batchInputText,
                     onBatchInputChange = viewModel::onBatchInputChange,
                     batchSelectedQuality = batchSelectedQuality,
@@ -506,6 +574,9 @@ fun TikSaveApp(viewModel: MainViewModel) {
         ModernDownloadModal(
             download = activeDownload!!,
             onCancel = viewModel::cancelActiveDownload,
+            onPause = viewModel::pauseActiveDownload,
+            onResume = viewModel::resumeActiveDownload,
+            onRetry = viewModel::retryActiveDownload,
             onMinimize = viewModel::hideDownloadModal,
             onPlay = { path -> viewModel.previewMedia(path, activeDownload!!.title) },
             onDismiss = viewModel::dismissActiveDownload

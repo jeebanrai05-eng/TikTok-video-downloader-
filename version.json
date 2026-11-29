@@ -1,10 +1,10 @@
 {
-  "versionCode": 14,
-  "versionName": "1.1.9",
-  "releaseTitle": "TikSave v1.1.9 (360° Running Border Beam, Multi-Link Batch Saver & AMOLED Pro)",
-  "releaseNotes": "• NEW FEATURE (48H Spotlight): Multi-Link Batch Queue Saver — paste multiple TikTok links at once and auto-save all videos, photo slides, or 320kbps MP3s without watermarks\n• Continuous 360° Running Border Light: Slow-motion 5-second electric cyan/blue perimeter beam with layered glassmorphic backdrop mask and crisp 60fps performance\n• Refined High-Contrast AMOLED UI: Deep obsidian surfaces (#020409), vibrant gradient CTAs, and razor-sharp white typography optimized for low-end devices\n• Original Production Keystore Preserved: Seamless in-app self-update signed with verified CN=TikSave certificate",
-  "apkUrl": "https://github.com/jeebanrai05-eng/TikTok-video-downloader-/releases/download/v1.1.9/TikSave-Release.apk",
+  "versionCode": 15,
+  "versionName": "1.2.0",
+  "releaseTitle": "TikSave v1.2.0 (8K Ultra Video Engine, Genuine Source Detection & Pause/Resume)",
+  "releaseNotes": "• 8K Ultra Video Engine (Genuine Detection): Detects real 8K (4320p), 4K (2160p), 2K (1440p), 1080p, 720p, and Original Master streams—never artificially upscaling or faking 8K\n• Adaptive Parallel Transfers & Controls: Multi-range HTTP chunk acceleration with real Pause, Resume from disk, Automatic Retry, live speed, ETA, and active thread telemetry\n• Lossless MediaMuxer & Storage Optimizer: Merges video+audio preserving original FPS, codec, HDR, and bitrate while removing temp chunks cleanly via MediaStore\n• Device Storage Library Delete: Deleting or clearing Library items removes both history and actual files from Gallery/Device Storage\n• Custom Chromatic Ring Icon & Verified Certificate: Refreshed top-bar TikSave emblem inside the neon ring, signed with CN=TikSave",
+  "apkUrl": "https://github.com/jeebanrai05-eng/TikTok-video-downloader-/releases/download/v1.2.0/TikSave-Release.apk",
   "minSupportedVersion": "1.0.0",
   "mandatory": false,
-  "publishedAt": "2026-11-25"
+  "publishedAt": "2026-11-29"
 }

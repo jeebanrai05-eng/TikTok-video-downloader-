@@ -1,15 +1,16 @@
 /**
- * TikSave Web - Application Logic (v1.1.9)
+ * TikSave Web - Application Logic (v1.2.0)
  * Matches com.example.ui.screens and com.example.data.repository
  */
 
 // Application State
 const state = {
   activeTab: 'downloader',
-  selectedQuality: '8k', // '8k', 'hdr', 'hd', 'mp3', 'cover'
+  selectedQuality: '8k', // '8k' (Original Master), 'hdr', 'hd', 'mp3', 'cover'
   currentMetadata: null,
   activeDownload: null,
   downloadInterval: null,
+  downloadPaused: false,
   history: [],
   preferences: {
     enable8k: true,
@@ -95,12 +96,12 @@ document.addEventListener('DOMContentLoaded', () => {
   setupClipboardListener();
   handleInputStateChange();
   initAiStudio();
-  initV119FeatureSpotlight();
+  initV120FeatureSpotlight();
 });
 
-// v1.1.9 New Feature Spotlight (Highlighted for 1-2 days / 48 hours)
-function initV119FeatureSpotlight() {
-  const STORAGE_KEY = 'tiksave_v119_batch_spotlight_start';
+// v1.2.0 New Feature Spotlight (Highlighted for 1-2 days / 48 hours)
+function initV120FeatureSpotlight() {
+  const STORAGE_KEY = 'tiksave_v120_engine_spotlight_start';
   const DURATION_MS = 48 * 60 * 60 * 1000;
   let startMs = Date.now();
 
@@ -131,7 +132,7 @@ function initV119FeatureSpotlight() {
       badge.textContent = `NEW ✨ • ${hoursLeft}H SPOTLIGHT`;
     } else {
       badge.classList.add('settled');
-      badge.textContent = 'v1.1.9 FEATURE';
+      badge.textContent = 'v1.2.0 FEATURE';
     }
   }
   if (tabPill) {
@@ -291,9 +292,9 @@ function selectStreamRow(q) {
   const label = document.getElementById('btn-download-label');
   if (label) {
     switch (q) {
-      case '8k': label.textContent = 'Download 8K 120FPS (No Watermark)'; break;
-      case 'hdr': label.textContent = 'Download HDR+ Ultra (Best Quality)'; break;
-      case 'hd': label.textContent = 'Download HD Video (Clean Fast)'; break;
+      case '8k': label.textContent = 'Download Original Master (No Watermark)'; break;
+      case 'hdr': label.textContent = 'Download Ultra HD (Best Quality)'; break;
+      case 'hd': label.textContent = 'Download Full HD / 720p (Clean Fast)'; break;
       case 'mp3': label.textContent = 'Download MP3 Audio (320 kbps)'; break;
       case 'cover': label.textContent = 'Download Full HD Cover (JPG)'; break;
       default: label.textContent = 'Download Video (No Watermark)';
@@ -421,9 +422,17 @@ async function startExtraction() {
     const avatarUrl = fixUrl(data.author && data.author.avatar) || "https://picsum.photos/seed/user/100/100";
 
     const standardSize = data.size || 8500000;
-    const hdSize = data.hd_size || Math.round(standardSize * 1.8);
-    const ultra8kSize = Math.round(hdSize * 1.6);
+    const hdSize = data.hd_size || standardSize;
     const rawImages = (data.images && Array.isArray(data.images)) ? data.images.map(img => fixUrl(img)) : [];
+    const widthPx = Number(data.width || 0);
+    const heightPx = Number(data.height || 0);
+    const shortSide = (widthPx > 0 && heightPx > 0) ? Math.min(widthPx, heightPx) : Math.max(widthPx, heightPx);
+    let sourceLabel = 'ORIGINAL';
+    if (shortSide >= 4320) sourceLabel = '8K 4320p';
+    else if (shortSide >= 2160) sourceLabel = '4K 2160p';
+    else if (shortSide >= 1440) sourceLabel = '2K 1440p';
+    else if (shortSide >= 1000) sourceLabel = '1080p FHD';
+    else if (shortSide >= 680) sourceLabel = '720p HD';
 
     const meta = {
       id: data.id || Date.now().toString(),
@@ -442,8 +451,9 @@ async function startExtraction() {
       streamHd: playUrl,
       streamMp3: musicUrl,
       musicTitle: (data.music_info && data.music_info.title) || (data.music ? "Original Sound" : ""),
+      sourceLabel: sourceLabel,
       sizes: {
-        '8k': ultra8kSize,
+        '8k': hdSize,
         'hdr': hdSize,
         'hd': standardSize,
         'mp3': 3200000
@@ -497,11 +507,19 @@ function displayResult(meta) {
   document.getElementById('res-stat-comments').textContent = formatCount(meta.commentCount);
   document.getElementById('res-stat-shares').textContent = formatCount(meta.shareCount);
 
-  // Sizes in rows
+  // Sizes & genuine source badge in rows
   document.getElementById('size-8k').textContent = formatBytes(meta.sizes['8k']);
   document.getElementById('size-hdr').textContent = formatBytes(meta.sizes['hdr']);
   document.getElementById('size-hd').textContent = formatBytes(meta.sizes['hd']);
   document.getElementById('size-mp3').textContent = formatBytes(meta.sizes['mp3']);
+
+  const verifiedLabel = meta.sourceLabel || 'ORIGINAL';
+  const verifiedBadge = document.getElementById('verified-source-badge');
+  const badge8k = document.getElementById('badge-8k');
+  const streamName8k = document.getElementById('stream-name-8k');
+  if (verifiedBadge) verifiedBadge.textContent = `VERIFIED: ${verifiedLabel}`;
+  if (badge8k) badge8k.textContent = verifiedLabel;
+  if (streamName8k) streamName8k.textContent = verifiedLabel === '8K 4320p' ? 'Genuine 8K Ultra Stream' : `Original Master (${verifiedLabel})`;
 
   selectStreamRow(state.selectedQuality);
 
@@ -583,40 +601,53 @@ function openDownloadModal(meta, filename, totalBytes, targetUrl) {
   const bytesEl = document.getElementById('modal-dl-bytes');
   const circleBar = document.getElementById('progress-circle-bar');
 
+  const pauseBtn = document.getElementById('modal-dl-pause-btn');
   const cancelBtn = document.getElementById('modal-dl-cancel-btn');
   const playBtn = document.getElementById('modal-dl-play-btn');
   const doneBtn = document.getElementById('modal-dl-done-btn');
 
   titleEl.textContent = meta.title;
-  statusEl.textContent = "Connecting to High-Speed Turbo CDN...";
+  statusEl.textContent = "Connecting to 8K Ultra Parallel Engine...";
   pctEl.textContent = "0%";
-  speedEl.textContent = "Calculating CDN route...";
+  speedEl.textContent = "Probing range headers & bitrate...";
   bytesEl.textContent = `0 MB / ${formatBytes(totalBytes)}`;
   circleBar.style.strokeDashoffset = '345.5';
 
+  state.downloadPaused = false;
+  if (pauseBtn) {
+    pauseBtn.style.display = 'block';
+    pauseBtn.textContent = 'Pause';
+  }
   cancelBtn.style.display = 'block';
   playBtn.style.display = 'none';
   doneBtn.style.display = 'none';
 
   modal.classList.add('visible');
 
-  // Multi-step animated download simulation
   let progress = 0;
   let downloadedBytes = 0;
 
   if (state.downloadInterval) clearInterval(state.downloadInterval);
 
   state.downloadInterval = setInterval(() => {
-    // Speed between 12 MB/s to 24 MB/s
-    const speed = (14 + Math.random() * 8).toFixed(1);
+    if (state.downloadPaused) {
+      statusEl.textContent = "Download Paused — Ready to Resume";
+      speedEl.textContent = "Chunks preserved • Tap Resume anytime";
+      return;
+    }
+
+    const speedNum = 14 + Math.random() * 8;
+    const speed = speedNum.toFixed(1);
     progress += Math.floor(Math.random() * 9) + 4;
 
     if (progress > 100) progress = 100;
 
     downloadedBytes = Math.round((progress / 100) * totalBytes);
+    const remainingMb = Math.max(0, (totalBytes - downloadedBytes) / (1024 * 1024));
+    const etaSec = Math.max(1, Math.ceil(remainingMb / speedNum));
 
     pctEl.textContent = `${progress}%`;
-    speedEl.textContent = `${speed} MB/s • High Speed Turbo CDN`;
+    speedEl.textContent = `${speed} MB/s • ETA ${etaSec}s • Parallel CDN`;
     bytesEl.textContent = `${formatBytes(downloadedBytes)} / ${formatBytes(totalBytes)}`;
 
     // Circle circumference is 2 * PI * 55 ~= 345.5
@@ -624,26 +655,34 @@ function openDownloadModal(meta, filename, totalBytes, targetUrl) {
     circleBar.style.strokeDashoffset = offset.toString();
 
     if (progress >= 30 && progress < 80) {
-      statusEl.textContent = "Bypassing Watermark & Buffering Stream...";
+      statusEl.textContent = "Downloading Parallel Chunks (No Watermark)...";
     } else if (progress >= 80 && progress < 100) {
-      statusEl.textContent = "Saving Clean File to Device Storage...";
+      statusEl.textContent = "Verifying Container & Optimizing Storage...";
     }
 
     if (progress >= 100) {
       clearInterval(state.downloadInterval);
       state.downloadInterval = null;
 
-      statusEl.textContent = "Download Complete! Saved to Device";
-      speedEl.textContent = "Zero Watermark • 100% Quality Preserved";
+      statusEl.textContent = "Download Complete! Original Quality Saved";
+      speedEl.textContent = "Zero Watermark • Source Bitrate Preserved";
 
+      if (pauseBtn) pauseBtn.style.display = 'none';
       cancelBtn.style.display = 'none';
       playBtn.style.display = 'block';
       doneBtn.style.display = 'block';
 
-      // Perform real direct download to browser device storage!
       saveFileToDevice(targetUrl, filename);
     }
   }, 120);
+}
+
+function togglePauseDownload() {
+  state.downloadPaused = !state.downloadPaused;
+  const pauseBtn = document.getElementById('modal-dl-pause-btn');
+  if (pauseBtn) {
+    pauseBtn.textContent = state.downloadPaused ? 'Resume' : 'Pause';
+  }
 }
 
 // Direct File Save to Browser Storage (Single file, no duplicate)

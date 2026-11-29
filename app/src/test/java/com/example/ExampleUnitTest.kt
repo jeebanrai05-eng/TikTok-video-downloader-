@@ -1,9 +1,16 @@
 package com.example
 
+import com.example.data.engine.ResolutionTier
+import com.example.data.engine.UltraVideoEngine
+import com.example.data.model.DownloadQuality
+import com.example.data.model.VideoMetadata
 import com.example.data.repository.DownloadRepository
 import com.example.ui.util.FormatUtils
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ExampleUnitTest {
@@ -36,5 +43,153 @@ class ExampleUnitTest {
         val textWithLink = "Hey check this out! https://vm.tiktok.com/ZMxxxxxx/ it's crazy"
         val extracted = DownloadRepository.extractTikTokUrl(textWithLink)
         assertNotNull(extracted)
+
+        assertNull(DownloadRepository.extractTikTokUrl("https://www.youtube.com/watch?v=dQw4w9WgXcQ"))
+        assertNull(DownloadRepository.extractTikTokUrl("https://www.facebook.com/reel/1234567890"))
+    }
+
+    @Test
+    fun testClassifyResolutionIsGenuineAndNeverFakes8k() {
+        assertEquals(ResolutionTier.UHD_8K_4320P, UltraVideoEngine.classifyResolution(width = 4320, height = 7680))
+        assertEquals(ResolutionTier.UHD_4K_2160P, UltraVideoEngine.classifyResolution(width = 2160, height = 3840))
+        assertEquals(ResolutionTier.QHD_2K_1440P, UltraVideoEngine.classifyResolution(width = 1440, height = 2560))
+        assertEquals(ResolutionTier.FHD_1080P, UltraVideoEngine.classifyResolution(width = 1080, height = 1920))
+        assertEquals(ResolutionTier.HD_720P, UltraVideoEngine.classifyResolution(width = 720, height = 1280))
+        assertEquals(ResolutionTier.SD_480P, UltraVideoEngine.classifyResolution(width = 480, height = 854))
+        assertEquals(ResolutionTier.ORIGINAL_SOURCE, UltraVideoEngine.classifyResolution())
+
+        // 1080p gear string must never classify as 8K or 4K
+        assertEquals(ResolutionTier.FHD_1080P, UltraVideoEngine.classifyResolution(gearName = "adapt_1080_1"))
+        assertEquals(ResolutionTier.UHD_8K_4320P, UltraVideoEngine.classifyResolution(gearName = "hdr_8k_4320"))
+    }
+
+    @Test
+    fun testNormalizeCodecLabel() {
+        assertEquals("HEVC", UltraVideoEngine.normalizeCodecLabel("bytevc1"))
+        assertEquals("HEVC", UltraVideoEngine.normalizeCodecLabel("h265"))
+        assertEquals("AV1", UltraVideoEngine.normalizeCodecLabel("av01.0.08M.08"))
+        assertEquals("H.264", UltraVideoEngine.normalizeCodecLabel("h264"))
+        assertEquals("VP9", UltraVideoEngine.normalizeCodecLabel("vp9"))
+    }
+
+    @Test
+    fun testComputeChunkRangesCoversFullFileContiguously() {
+        val smallChunks = UltraVideoEngine.computeChunkRanges(totalBytes = 800_000L, maxConnections = 4)
+        assertEquals(1, smallChunks.size)
+        assertEquals(0L, smallChunks.first().startByte)
+        assertEquals(799_999L, smallChunks.first().endByte)
+
+        val largeSize = 50_000_123L
+        val chunks = UltraVideoEngine.computeChunkRanges(totalBytes = largeSize, maxConnections = 4)
+        assertEquals(4, chunks.size)
+        assertEquals(0L, chunks.first().startByte)
+        assertEquals(largeSize - 1L, chunks.last().endByte)
+
+        var expectedStart = 0L
+        var sumBytes = 0L
+        for (chunk in chunks) {
+            assertEquals(expectedStart, chunk.startByte)
+            assertTrue(chunk.endByte >= chunk.startByte)
+            sumBytes += chunk.lengthBytes
+            expectedStart = chunk.endByte + 1L
+        }
+        assertEquals(largeSize, sumBytes)
+    }
+
+    @Test
+    fun testVideoMetadataAvailableQualitiesRespectsGenuine8kFlag() {
+        val fhdMeta = VideoMetadata(
+            id = "1",
+            title = "1080p Clip",
+            authorNickname = "Creator",
+            authorUsername = "@creator",
+            authorAvatar = "",
+            coverUrl = "",
+            durationSeconds = 15,
+            playCount = 100L,
+            likeCount = 10L,
+            commentCount = 1L,
+            shareCount = 1L,
+            ultra8kUrl = "https://example.com/should_not_show_as_8k.mp4",
+            standardHdUrl = "https://example.com/1080p.mp4",
+            normal720pUrl = "https://example.com/720p.mp4",
+            originalTikTokUrl = "https://www.tiktok.com/@creator/video/1",
+            hasGenuine8k = false
+        )
+        assertFalse(fhdMeta.availableQualities.contains(DownloadQuality.ULTRA_8K_120FPS))
+        assertTrue(fhdMeta.availableQualities.contains(DownloadQuality.HD_STANDARD))
+
+        val genuine8kMeta = fhdMeta.copy(hasGenuine8k = true)
+        assertTrue(genuine8kMeta.availableQualities.contains(DownloadQuality.ULTRA_8K_120FPS))
+    }
+
+    @Test
+    fun testParseAjaxSearchHtmlNeverClaimsFake8k() {
+        val sampleAjaxHtml = """
+          <div class="thumbnail">
+            <div class="image-tik">
+              <img src="https://p16-common-sign.tiktokcdn-us.com/cover.webp?a=1&amp;b=2">
+            </div>
+            <div class="content">
+              <h3>Scrambled Eggs &#x1F95A; #streetfood</h3>
+            </div>
+          </div>
+          <div class="dl-action">
+            <p><a href="https://dl.snapcdn.app/get?token=abc_std" class="tik-button-dl">Download MP4 [1]</a></p>
+            <p><a href="https://v16m.tiktokcdn-us.com/vid.mp4?a=1&amp;b=2" class="tik-button-dl">Download MP4 [2]</a></p>
+            <p><a href="https://dl.snapcdn.app/get?token=abc_hd" class="tik-button-dl">Download MP4 HD</a></p>
+            <p><a href="https://dl.snapcdn.app/get?token=abc_mp3" class="tik-button-dl">Download MP3</a></p>
+          </div>
+        """.trimIndent()
+
+        val meta = DownloadRepository.parseAjaxSearchHtml(sampleAjaxHtml, "https://vt.tiktok.com/ZSptD2ek8/")
+        assertNotNull(meta)
+        assertFalse(meta!!.hasGenuine8k)
+        assertEquals("", meta.ultra8kUrl)
+        assertEquals("https://dl.snapcdn.app/get?token=abc_hd", meta.bestVideoUrl)
+        assertEquals("https://dl.snapcdn.app/get?token=abc_hd", meta.standardHdUrl)
+        assertEquals("https://v16m.tiktokcdn-us.com/vid.mp4?a=1&b=2", meta.normal720pUrl)
+        assertEquals("https://dl.snapcdn.app/get?token=abc_mp3", meta.audioUrl)
+    }
+
+    @Test
+    fun testVideoStreamOptionTechSpecSummaryAndBestUrl() {
+        val option1080 = com.example.data.model.VideoStreamOption(
+            quality = DownloadQuality.HD_STANDARD,
+            tier = ResolutionTier.FHD_1080P,
+            label = "1080p Full HD (Original)",
+            badge = "ORIGINAL • 1080p FHD",
+            description = "1080×1920 • 60FPS • HEVC",
+            videoUrl = "https://cdn.example.com/1080.mp4",
+            width = 1080,
+            height = 1920,
+            fps = 60,
+            bitrateBps = 3_800_000L,
+            codec = "HEVC",
+            isHdr = true,
+            isOriginalSource = true,
+            isGenuine8k = false
+        )
+        assertEquals("1080×1920 • 60FPS • HDR • HEVC • 3800 kbps", option1080.techSpecSummary)
+
+        val meta = VideoMetadata(
+            id = "1001",
+            title = "FHD 60FPS Master",
+            authorNickname = "Creator",
+            authorUsername = "@creator",
+            authorAvatar = "",
+            coverUrl = "",
+            durationSeconds = 20,
+            playCount = 100L,
+            likeCount = 10L,
+            commentCount = 1L,
+            shareCount = 1L,
+            standardHdUrl = "https://cdn.example.com/1080.mp4",
+            originalTikTokUrl = "https://www.tiktok.com/@creator/video/1001",
+            streamOptions = listOf(option1080),
+            hasGenuine8k = false
+        )
+        assertEquals("https://cdn.example.com/1080.mp4", meta.bestVideoUrl)
+        assertEquals(listOf(DownloadQuality.HD_STANDARD), meta.availableQualities)
     }
 }

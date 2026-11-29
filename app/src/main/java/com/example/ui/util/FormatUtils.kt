@@ -3,6 +3,7 @@ package com.example.ui.util
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.widget.Toast
 import androidx.core.content.FileProvider
 import java.io.File
 import java.text.SimpleDateFormat
@@ -47,29 +48,42 @@ object FormatUtils {
         return sdf.format(Date(timeMillis))
     }
 
-    fun detectMimeType(filePath: String, qualityName: String = ""): String {
-        val lower = filePath.lowercase(Locale.US)
+    fun detectMimeType(filePathOrUri: String, qualityName: String = ""): String {
+        val lower = filePathOrUri.lowercase(Locale.US)
         return when {
             lower.endsWith(".mp3") || lower.endsWith(".m4a") || lower.endsWith(".wav") ||
-                    qualityName.startsWith("AUDIO_") -> "audio/mpeg"
+                lower.contains("/audio/") || qualityName.startsWith("AUDIO_") -> "audio/mpeg"
             lower.endsWith(".jpg") || lower.endsWith(".jpeg") || lower.endsWith(".png") ||
-                    lower.endsWith(".webp") || qualityName == "COVER_IMAGE" || qualityName == "PHOTO_SLIDE_ULTRA" -> "image/jpeg"
+                lower.endsWith(".webp") || lower.contains("/images/") ||
+                qualityName == "COVER_IMAGE" || qualityName == "PHOTO_SLIDE_ULTRA" -> "image/jpeg"
             else -> "video/mp4"
         }
     }
 
+    private fun resolveShareableUri(context: Context, pathOrUri: String): Uri? {
+        if (pathOrUri.isBlank()) return null
+        if (pathOrUri.startsWith("content://")) {
+            return runCatching { Uri.parse(pathOrUri) }.getOrNull()
+        }
+        if (pathOrUri.startsWith("http://") || pathOrUri.startsWith("https://")) {
+            return runCatching { Uri.parse(pathOrUri) }.getOrNull()
+        }
+        val file = File(pathOrUri)
+        if (!file.exists()) return null
+        return runCatching {
+            FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+        }.getOrNull()
+    }
+
     fun shareFile(context: Context, filePath: String, mimeType: String? = null) {
         try {
-            val file = File(filePath)
-            if (!file.exists()) return
+            val contentUri = resolveShareableUri(context, filePath)
+            if (contentUri == null) {
+                Toast.makeText(context, "Media file was removed from device storage", Toast.LENGTH_SHORT).show()
+                return
+            }
 
             val resolvedMime = mimeType ?: detectMimeType(filePath)
-            val contentUri: Uri = FileProvider.getUriForFile(
-                context,
-                "${context.packageName}.fileprovider",
-                file
-            )
-
             val shareIntent = Intent(Intent.ACTION_SEND).apply {
                 type = resolvedMime
                 putExtra(Intent.EXTRA_STREAM, contentUri)
@@ -83,14 +97,11 @@ object FormatUtils {
 
     fun openFileExternally(context: Context, filePath: String, mimeType: String = "video/*") {
         try {
-            val file = File(filePath)
-            if (!file.exists()) return
-
-            val contentUri: Uri = FileProvider.getUriForFile(
-                context,
-                "${context.packageName}.fileprovider",
-                file
-            )
+            val contentUri = resolveShareableUri(context, filePath)
+            if (contentUri == null) {
+                Toast.makeText(context, "Media file no longer exists on device", Toast.LENGTH_SHORT).show()
+                return
+            }
 
             val viewIntent = Intent(Intent.ACTION_VIEW).apply {
                 setDataAndType(contentUri, mimeType)
@@ -103,13 +114,13 @@ object FormatUtils {
         }
     }
 
-    fun openDeviceGallery(context: Context, filePath: String) {
-        val lower = filePath.lowercase(Locale.US)
-        val mimeType = when {
-            lower.endsWith(".mp3") || lower.endsWith(".m4a") || lower.endsWith(".wav") -> "audio/*"
-            lower.endsWith(".jpg") || lower.endsWith(".jpeg") || lower.endsWith(".png") || lower.endsWith(".webp") -> "image/*"
+    fun openDeviceGallery(context: Context, filePath: String, qualityName: String = "") {
+        val detected = detectMimeType(filePath, qualityName)
+        val wildcard = when {
+            detected.startsWith("audio/") -> "audio/*"
+            detected.startsWith("image/") -> "image/*"
             else -> "video/*"
         }
-        openFileExternally(context, filePath, mimeType)
+        openFileExternally(context, filePath, wildcard)
     }
 }

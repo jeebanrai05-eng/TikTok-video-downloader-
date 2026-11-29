@@ -1,6 +1,5 @@
 package com.example.ui.components
 
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -26,8 +25,10 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Cancel
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Folder
+import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PermMedia
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material3.Button
@@ -44,7 +45,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -53,9 +53,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.model.ActiveDownload
+import com.example.data.model.DownloadStatus
+import com.example.ui.theme.ErrorRed
 import com.example.ui.theme.HdrGold
 import com.example.ui.theme.NeonCyan
-import com.example.ui.theme.NeonMagenta
 import com.example.ui.theme.ObsidianSurface
 import com.example.ui.theme.SuccessGreen
 import com.example.ui.util.FormatUtils
@@ -64,6 +65,9 @@ import com.example.ui.util.FormatUtils
 fun ActiveDownloadCard(
     download: ActiveDownload,
     onCancel: () -> Unit,
+    onPause: () -> Unit = {},
+    onResume: () -> Unit = {},
+    onRetry: () -> Unit = {},
     onPlay: (filePath: String) -> Unit,
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier
@@ -86,15 +90,18 @@ fun ActiveDownloadCard(
         label = "borderPulse"
     )
 
+    val borderColor = when {
+        download.isCompleted -> SuccessGreen.copy(alpha = 0.85f)
+        download.isFailed -> ErrorRed.copy(alpha = 0.85f)
+        download.isPaused -> HdrGold.copy(alpha = 0.75f)
+        else -> NeonCyan.copy(alpha = pulseAlpha)
+    }
+
     Surface(
         modifier = modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(22.dp))
-            .border(
-                1.5.dp,
-                if (download.isCompleted) SuccessGreen.copy(alpha = 0.8f) else NeonCyan.copy(alpha = pulseAlpha),
-                RoundedCornerShape(22.dp)
-            )
+            .border(1.5.dp, borderColor, RoundedCornerShape(22.dp))
             .testTag("active_download_card"),
         color = ObsidianSurface,
         tonalElevation = 8.dp
@@ -115,90 +122,143 @@ fun ActiveDownloadCard(
                         modifier = Modifier
                             .size(38.dp)
                             .background(
-                                if (download.isCompleted) SuccessGreen.copy(alpha = 0.15f) else NeonCyan.copy(alpha = 0.15f),
+                                when {
+                                    download.isCompleted -> SuccessGreen.copy(alpha = 0.15f)
+                                    download.isFailed -> ErrorRed.copy(alpha = 0.15f)
+                                    download.isPaused -> HdrGold.copy(alpha = 0.15f)
+                                    else -> NeonCyan.copy(alpha = 0.15f)
+                                },
                                 CircleShape
                             ),
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
-                            imageVector = if (download.isCompleted) Icons.Default.CheckCircle else Icons.Default.Speed,
+                            imageVector = when {
+                                download.isCompleted -> Icons.Default.CheckCircle
+                                download.isPaused -> Icons.Default.Pause
+                                download.isFailed -> Icons.Default.Refresh
+                                else -> Icons.Default.Speed
+                            },
                             contentDescription = null,
-                            tint = if (download.isCompleted) SuccessGreen else NeonCyan,
+                            tint = when {
+                                download.isCompleted -> SuccessGreen
+                                download.isFailed -> ErrorRed
+                                download.isPaused -> HdrGold
+                                else -> NeonCyan
+                            },
                             modifier = Modifier.size(22.dp)
                         )
                     }
                     Spacer(modifier = Modifier.width(10.dp))
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = if (download.isCompleted) "Saved to Device Storage!" else "Ultra Speed Download Active...",
+                            text = when {
+                                download.isCompleted -> "Saved to Device Storage!"
+                                download.isFailed -> "Download Failed"
+                                download.isPaused -> "Paused (${(animatedProgress * 100).toInt()}%)"
+                                download.status == DownloadStatus.MERGING -> "Merging Audio + Video..."
+                                else -> "Ultra Engine (${download.activeConnections}x Parallel)"
+                            },
                             style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold),
-                            color = if (download.isCompleted) SuccessGreen else Color.White
+                            color = when {
+                                download.isCompleted -> SuccessGreen
+                                download.isFailed -> ErrorRed
+                                download.isPaused -> HdrGold
+                                else -> Color.White
+                            }
                         )
                         Text(
                             text = "${download.quality.badge} • ${download.title}",
                             style = MaterialTheme.typography.bodySmall,
-                            color = Color.White.copy(alpha = 0.7f),
+                            color = Color.White.copy(alpha = 0.72f),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
                     }
                 }
 
-                if (!download.isCompleted) {
-                    IconButton(
-                        onClick = onCancel,
-                        modifier = Modifier.testTag("cancel_download_button")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Cancel,
-                            contentDescription = "Cancel Download",
-                            tint = Color.White.copy(alpha = 0.7f)
-                        )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (!download.isCompleted && !download.isFailed) {
+                        IconButton(
+                            onClick = if (download.isPaused) onResume else onPause,
+                            modifier = Modifier.testTag("pause_resume_download_button")
+                        ) {
+                            Icon(
+                                imageVector = if (download.isPaused) Icons.Default.PlayArrow else Icons.Default.Pause,
+                                contentDescription = if (download.isPaused) "Resume Download" else "Pause Download",
+                                tint = if (download.isPaused) NeonCyan else HdrGold
+                            )
+                        }
+                    } else if (download.isFailed) {
+                        IconButton(
+                            onClick = onRetry,
+                            modifier = Modifier.testTag("retry_download_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Refresh,
+                                contentDescription = "Retry Download",
+                                tint = NeonCyan
+                            )
+                        }
                     }
-                } else {
-                    IconButton(
-                        onClick = onDismiss,
-                        modifier = Modifier.testTag("dismiss_download_button")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Cancel,
-                            contentDescription = "Dismiss",
-                            tint = Color.White.copy(alpha = 0.7f)
-                        )
+
+                    if (!download.isCompleted) {
+                        IconButton(
+                            onClick = onCancel,
+                            modifier = Modifier.testTag("cancel_download_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Cancel,
+                                contentDescription = "Cancel Download",
+                                tint = Color.White.copy(alpha = 0.7f)
+                            )
+                        }
+                    } else {
+                        IconButton(
+                            onClick = onDismiss,
+                            modifier = Modifier.testTag("dismiss_download_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Cancel,
+                                contentDescription = "Dismiss",
+                                tint = Color.White.copy(alpha = 0.7f)
+                            )
+                        }
                     }
                 }
             }
 
-            Spacer(modifier = Modifier.height(14.dp))
+            Spacer(modifier = Modifier.height(12.dp))
 
-            // Progress bar
             LinearProgressIndicator(
                 progress = { animatedProgress },
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(8.dp)
                     .clip(RoundedCornerShape(4.dp)),
-                color = if (download.isCompleted) SuccessGreen else NeonCyan,
+                color = when {
+                    download.isCompleted -> SuccessGreen
+                    download.isFailed -> ErrorRed
+                    download.isPaused -> HdrGold
+                    else -> NeonCyan
+                },
                 trackColor = Color(0xFF202434),
             )
 
             Spacer(modifier = Modifier.height(10.dp))
 
-            // Telemetry stats row
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                // Percentage
                 Text(
                     text = "${(animatedProgress * 100).toInt()}%",
                     style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.ExtraBold),
                     color = if (download.isCompleted) SuccessGreen else NeonCyan
                 )
 
-                // Speed indicator
-                if (!download.isCompleted && download.speedBytesPerSec > 0) {
+                if (!download.isCompleted && !download.isPaused && download.speedBytesPerSec > 0) {
                     Text(
                         text = "⚡ ${FormatUtils.formatSpeed(download.speedBytesPerSec)}",
                         style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
@@ -206,7 +266,6 @@ fun ActiveDownloadCard(
                     )
                 }
 
-                // Data transferred
                 val transferredText = if (download.totalBytes > 0) {
                     "${FormatUtils.formatBytes(download.bytesDownloaded)} / ${FormatUtils.formatBytes(download.totalBytes)}"
                 } else {
@@ -219,11 +278,10 @@ fun ActiveDownloadCard(
                 )
             }
 
-            // Completed Actions & Storage Location Pill
-            if (download.isCompleted && download.localFilePath != null) {
+            val openTarget = download.mediaStoreUri ?: download.localFilePath
+            if (download.isCompleted && !openTarget.isNullOrBlank()) {
                 Spacer(modifier = Modifier.height(12.dp))
 
-                // Storage location indicator
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -239,7 +297,7 @@ fun ActiveDownloadCard(
                     )
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(
-                        text = "Saved in Device Gallery & Movies/TikSave",
+                        text = download.statusMessage.ifBlank { "Saved directly to Device Gallery" },
                         style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
                         color = SuccessGreen,
                         fontSize = 11.sp
@@ -252,10 +310,9 @@ fun ActiveDownloadCard(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    // Open in Phone's native Gallery
                     Button(
                         onClick = {
-                            FormatUtils.openDeviceGallery(context, download.localFilePath)
+                            FormatUtils.openDeviceGallery(context, openTarget, download.quality.name)
                         },
                         modifier = Modifier
                             .weight(1.2f)
@@ -271,9 +328,8 @@ fun ActiveDownloadCard(
                         Text("Gallery", fontWeight = FontWeight.Bold, fontSize = 12.sp)
                     }
 
-                    // In-app play
                     Button(
-                        onClick = { onPlay(download.localFilePath) },
+                        onClick = { onPlay(openTarget) },
                         modifier = Modifier
                             .weight(1f)
                             .testTag("play_downloaded_button"),
@@ -288,13 +344,12 @@ fun ActiveDownloadCard(
                         Text("Watch", fontWeight = FontWeight.Bold, fontSize = 12.sp)
                     }
 
-                    // Share to other apps
                     OutlinedButton(
                         onClick = {
                             FormatUtils.shareFile(
                                 context = context,
-                                filePath = download.localFilePath,
-                                mimeType = FormatUtils.detectMimeType(download.localFilePath, download.quality.name)
+                                filePath = openTarget,
+                                mimeType = FormatUtils.detectMimeType(openTarget, download.quality.name)
                             )
                         },
                         modifier = Modifier

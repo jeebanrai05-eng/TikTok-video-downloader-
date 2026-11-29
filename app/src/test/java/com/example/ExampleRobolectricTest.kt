@@ -2,11 +2,14 @@ package com.example
 
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
+import com.example.data.model.DownloadQuality
 import com.example.data.repository.DownloadRepository
 import com.example.ui.util.FormatUtils
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -24,9 +27,9 @@ class ExampleRobolectricTest {
   }
 
   @Test
-  fun `verify build version is updated to 1_1_6`() {
-    assertEquals("1.1.6", BuildConfig.VERSION_NAME)
-    assertEquals(11, BuildConfig.VERSION_CODE)
+  fun `verify build version is updated to 1_2_0`() {
+    assertEquals("1.2.0", BuildConfig.VERSION_NAME)
+    assertEquals(15, BuildConfig.VERSION_CODE)
   }
 
   @Test
@@ -54,7 +57,7 @@ class ExampleRobolectricTest {
   }
 
   @Test
-  fun `parseAjaxSearchHtml extracts HD MP4, standard MP4, MP3, cover, and unescaped title`() {
+  fun `parseAjaxSearchHtml extracts genuine original HD MP4, standard MP4, MP3, cover, and unescaped title`() {
     val sampleAjaxHtml = """
       <div class="thumbnail">
         <div class="image-tik">
@@ -76,14 +79,16 @@ class ExampleRobolectricTest {
     assertNotNull(meta)
     assertEquals("Scrambled Eggs 🥚 #streetfood", meta!!.title)
     assertEquals("https://p16-common-sign.tiktokcdn-us.com/cover.webp?a=1&b=2", meta.coverUrl)
-    assertEquals("https://dl.snapcdn.app/get?token=abc_hd", meta.ultra8kUrl)
-    assertEquals("https://dl.snapcdn.app/get?token=abc_std", meta.standardHdUrl)
+    assertFalse(meta.hasGenuine8k)
+    assertEquals("", meta.ultra8kUrl)
+    assertEquals("https://dl.snapcdn.app/get?token=abc_hd", meta.bestVideoUrl)
+    assertEquals("https://dl.snapcdn.app/get?token=abc_hd", meta.standardHdUrl)
     assertEquals("https://v16m.tiktokcdn-us.com/vid.mp4?a=1&b=2", meta.normal720pUrl)
     assertEquals("https://dl.snapcdn.app/get?token=abc_mp3", meta.audioUrl)
   }
 
   @Test
-  fun `parseUniversalDataFromHtml extracts streams and photo slides`() {
+  fun `parseUniversalDataFromHtml extracts honest stream tiers without inflating 1080p to 8K`() {
     val sampleHtml = """
       <html><head></head><body>
       <script id="__UNIVERSAL_DATA_FOR_REHYDRATION__" type="application/json">
@@ -117,14 +122,22 @@ class ExampleRobolectricTest {
                   "bitrateInfo": [
                     {
                       "Bitrate": 1200000,
+                      "FPS": 30,
+                      "CodecType": "h264",
                       "PlayAddr": {
+                        "Width": 720,
+                        "Height": 1280,
                         "DataSize": "6216081",
                         "UrlList": ["https://v16.tiktok.com/hd720.mp4"]
                       }
                     },
                     {
                       "Bitrate": 3200000,
+                      "FPS": 60,
+                      "CodecType": "bytevc1",
                       "PlayAddr": {
+                        "Width": 1080,
+                        "Height": 1920,
                         "DataSize": "20459218",
                         "UrlList": ["https://v16.tiktok.com/ultra1080.mp4"]
                       }
@@ -147,10 +160,58 @@ class ExampleRobolectricTest {
     assertNotNull(meta)
     assertEquals("Scrambled Eggs Test", meta!!.title)
     assertEquals("@travelicious88", meta.authorUsername)
-    assertEquals("https://v16.tiktok.com/ultra1080.mp4", meta.ultra8kUrl)
-    assertEquals(20459218L, meta.ultra8kSize)
-    assertEquals("https://v16.tiktok.com/hd720.mp4", meta.low480pUrl)
+    assertFalse(meta.hasGenuine8k)
+    assertEquals("", meta.ultra8kUrl)
+    assertEquals("https://v16.tiktok.com/ultra1080.mp4", meta.standardHdUrl)
+    assertEquals(20459218L, meta.standardHdSize)
+    assertEquals("https://v16.tiktok.com/hd720.mp4", meta.normal720pUrl)
     assertEquals("https://v45.tiktokcdn.com/music.mp3", meta.audioUrl)
+    assertFalse(meta.availableQualities.contains(DownloadQuality.ULTRA_8K_120FPS))
+    assertTrue(meta.availableQualities.contains(DownloadQuality.HD_STANDARD))
+  }
+
+  @Test
+  fun `parseUniversalDataFromHtml detects genuine 8K HDR only when 4320p is present in source`() {
+    val html8k = """
+      <html><body>
+      <script id="__UNIVERSAL_DATA_FOR_REHYDRATION__" type="application/json">
+      {
+        "__DEFAULT_SCOPE__": {
+          "webapp.video-detail": {
+            "itemInfo": {
+              "itemStruct": {
+                "id": "8008",
+                "desc": "Genuine 8K HDR Master",
+                "author": { "uniqueId": "pro_cinema", "nickname": "Pro Cinema" },
+                "video": {
+                  "duration": 30,
+                  "bitrateInfo": [
+                    {
+                      "Bitrate": 45000000,
+                      "FPS": 60,
+                      "HDRType": 1,
+                      "CodecType": "av01",
+                      "PlayAddr": { "Width": 4320, "Height": 7680, "DataSize": "180000000", "UrlList": ["https://cdn.example.com/8k_hdr.mp4"] }
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+      </script>
+      </body></html>
+    """.trimIndent()
+
+    val meta8k = DownloadRepository.parseUniversalDataFromHtml(html8k, "https://www.tiktok.com/@pro_cinema/video/8008")
+    assertNotNull(meta8k)
+    assertTrue(meta8k!!.hasGenuine8k)
+    assertTrue(meta8k.hasHdr)
+    assertEquals("https://cdn.example.com/8k_hdr.mp4", meta8k.ultra8kUrl)
+    assertEquals("8K 4320p", meta8k.maxDetectedResolution)
+    assertEquals("AV1", meta8k.sourceCodec)
+    assertTrue(meta8k.availableQualities.contains(DownloadQuality.ULTRA_8K_120FPS))
   }
 
   @Test

@@ -1,6 +1,5 @@
 package com.example.ui.components
 
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
@@ -25,19 +24,18 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.HighQuality
+import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PermMedia
 import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.Share
-import androidx.compose.material.icons.filled.Speed
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
@@ -61,11 +59,11 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.example.data.model.ActiveDownload
+import com.example.data.model.DownloadStatus
+import com.example.ui.theme.ErrorRed
 import com.example.ui.theme.HdrGold
 import com.example.ui.theme.NeonCyan
 import com.example.ui.theme.NeonMagenta
-import com.example.ui.theme.ObsidianBg
-import com.example.ui.theme.ObsidianCardBorder
 import com.example.ui.theme.ObsidianSurface
 import com.example.ui.theme.ObsidianSurfaceVariant
 import com.example.ui.theme.SuccessGreen
@@ -75,6 +73,9 @@ import com.example.ui.util.FormatUtils
 fun ModernDownloadModal(
     download: ActiveDownload,
     onCancel: () -> Unit,
+    onPause: () -> Unit = {},
+    onResume: () -> Unit = {},
+    onRetry: () -> Unit = {},
     onMinimize: () -> Unit,
     onPlay: (filePath: String) -> Unit,
     onDismiss: () -> Unit
@@ -98,6 +99,13 @@ fun ModernDownloadModal(
         label = "ringSpin"
     )
 
+    val accentColor = when {
+        download.isCompleted -> SuccessGreen
+        download.isFailed -> ErrorRed
+        download.isPaused -> HdrGold
+        else -> NeonCyan
+    }
+
     Dialog(
         onDismissRequest = onMinimize,
         properties = DialogProperties(dismissOnBackPress = true, dismissOnClickOutside = false)
@@ -106,11 +114,7 @@ fun ModernDownloadModal(
             modifier = Modifier
                 .fillMaxWidth(0.95f)
                 .clip(RoundedCornerShape(28.dp))
-                .border(
-                    1.5.dp,
-                    if (download.isCompleted) SuccessGreen.copy(alpha = 0.8f) else NeonCyan.copy(alpha = 0.6f),
-                    RoundedCornerShape(28.dp)
-                )
+                .border(1.5.dp, accentColor.copy(alpha = 0.72f), RoundedCornerShape(28.dp))
                 .testTag("modern_download_modal"),
             color = ObsidianSurface,
             tonalElevation = 12.dp
@@ -121,7 +125,7 @@ fun ModernDownloadModal(
                     .padding(20.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                // Header with badge and minimize button
+                // Header Row
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
@@ -130,25 +134,29 @@ fun ModernDownloadModal(
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier
-                            .background(
-                                if (download.isCompleted) SuccessGreen.copy(alpha = 0.15f) else NeonCyan.copy(alpha = 0.15f),
-                                RoundedCornerShape(8.dp)
-                            )
+                            .background(accentColor.copy(alpha = 0.15f), RoundedCornerShape(8.dp))
                             .padding(horizontal = 8.dp, vertical = 4.dp)
                     ) {
                         Icon(
                             imageVector = if (download.isCompleted) Icons.Default.CheckCircle else Icons.Default.HighQuality,
                             contentDescription = null,
-                            tint = if (download.isCompleted) SuccessGreen else NeonCyan,
+                            tint = accentColor,
                             modifier = Modifier.size(16.dp)
                         )
                         Spacer(modifier = Modifier.width(6.dp))
+                        val headerText = when {
+                            download.isCompleted -> "DOWNLOAD COMPLETED"
+                            download.isFailed -> "TRANSFER INTERRUPTED"
+                            download.isPaused -> "DOWNLOAD PAUSED"
+                            download.status == DownloadStatus.MERGING -> "LOSSLESS MUXING"
+                            else -> "${download.quality.badge} • ${download.activeConnections}x TURBO"
+                        }
                         Text(
-                            text = if (download.isCompleted) "DOWNLOAD COMPLETED" else "${download.quality.badge} STREAM",
+                            text = headerText,
                             style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold),
-                            color = if (download.isCompleted) SuccessGreen else NeonCyan,
+                            color = accentColor,
                             fontSize = 10.sp,
-                            letterSpacing = 1.sp
+                            letterSpacing = 0.8.sp
                         )
                     }
 
@@ -164,9 +172,9 @@ fun ModernDownloadModal(
                     }
                 }
 
-                Spacer(modifier = Modifier.height(16.dp))
+                Spacer(modifier = Modifier.height(14.dp))
 
-                // Modern Circular Speedometer Gauge
+                // Circular Speedometer Gauge
                 Box(
                     modifier = Modifier
                         .size(140.dp)
@@ -174,28 +182,24 @@ fun ModernDownloadModal(
                     contentAlignment = Alignment.Center
                 ) {
                     Canvas(modifier = Modifier.matchParentSize()) {
-                        // Background track
                         drawCircle(
                             color = Color(0xFF1E2232),
                             radius = size.minDimension / 2,
                             style = Stroke(width = 10.dp.toPx())
                         )
 
-                        // Animated Sweep progress arc
                         drawArc(
                             brush = Brush.sweepGradient(
                                 listOf(NeonCyan, NeonMagenta, HdrGold, NeonCyan)
                             ),
-                            startAngle = -90f + if (!download.isCompleted) (rotationAngle * 0.2f) else 0f,
+                            startAngle = -90f + if (!download.isCompleted && !download.isPaused) (rotationAngle * 0.25f) else 0f,
                             sweepAngle = animatedProgress * 360f,
                             useCenter = false,
                             style = Stroke(width = 10.dp.toPx(), cap = StrokeCap.Round)
                         )
                     }
 
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally
-                    ) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         if (download.isCompleted) {
                             Icon(
                                 imageVector = Icons.Default.CheckCircle,
@@ -215,7 +219,13 @@ fun ModernDownloadModal(
                                 style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Black),
                                 color = Color.White
                             )
-                            if (download.speedBytesPerSec > 0) {
+                            if (download.isPaused) {
+                                Text(
+                                    text = "PAUSED",
+                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                    color = HdrGold
+                                )
+                            } else if (download.speedBytesPerSec > 0) {
                                 Text(
                                     text = FormatUtils.formatSpeed(download.speedBytesPerSec),
                                     style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
@@ -226,9 +236,9 @@ fun ModernDownloadModal(
                     }
                 }
 
-                Spacer(modifier = Modifier.height(14.dp))
+                Spacer(modifier = Modifier.height(12.dp))
 
-                // Title
+                // Title & Status Message
                 Text(
                     text = download.title,
                     style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
@@ -237,10 +247,18 @@ fun ModernDownloadModal(
                     overflow = TextOverflow.Ellipsis,
                     textAlign = TextAlign.Center
                 )
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = download.statusMessage,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = accentColor,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    textAlign = TextAlign.Center
+                )
 
                 Spacer(modifier = Modifier.height(6.dp))
 
-                // Data stats row
                 Row(
                     horizontalArrangement = Arrangement.Center,
                     verticalAlignment = Alignment.CenterVertically
@@ -253,10 +271,10 @@ fun ModernDownloadModal(
                     Text(
                         text = sizeText,
                         style = MaterialTheme.typography.bodySmall,
-                        color = Color.White.copy(alpha = 0.7f)
+                        color = Color.White.copy(alpha = 0.72f)
                     )
 
-                    if (!download.isCompleted && download.etaSeconds > 0) {
+                    if (!download.isCompleted && !download.isPaused && download.etaSeconds > 0) {
                         Text(
                             text = " • ETA: ${download.etaSeconds}s",
                             style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
@@ -265,7 +283,7 @@ fun ModernDownloadModal(
                     }
                 }
 
-                Spacer(modifier = Modifier.height(16.dp))
+                Spacer(modifier = Modifier.height(14.dp))
 
                 // Stages Checkpoint Card
                 Surface(
@@ -280,36 +298,44 @@ fun ModernDownloadModal(
                     ) {
                         StageRow(
                             step = "1",
-                            title = "High-Speed CDN Connection",
-                            isDone = download.bytesDownloaded > 0,
+                            title = if (download.activeConnections > 1) {
+                                "Adaptive ${download.activeConnections}x Parallel HTTP Range Transfer"
+                            } else {
+                                "High-Speed Resumable CDN Stream"
+                            },
+                            isDone = download.bytesDownloaded > 0 || download.isCompleted,
                             isActive = !download.isCompleted && download.bytesDownloaded == 0L
                         )
                         StageRow(
                             step = "2",
-                            title = "Watermark Removal (HDR+ 60FPS)",
-                            isDone = animatedProgress >= 0.5f,
-                            isActive = animatedProgress in 0.01f..0.49f
+                            title = if (download.status == DownloadStatus.MERGING) {
+                                "Lossless MediaMuxer (Video + Audio Track Merge)"
+                            } else {
+                                "Original Quality & FPS Preservation"
+                            },
+                            isDone = download.isCompleted || download.status == DownloadStatus.MERGING,
+                            isActive = !download.isCompleted && download.bytesDownloaded > 0L
                         )
                         StageRow(
                             step = "3",
-                            title = "Saved to Gallery & Movies/TikSave",
+                            title = "Saved directly to Device Gallery (Zero Duplicate)",
                             isDone = download.isCompleted,
-                            isActive = animatedProgress >= 0.5f && !download.isCompleted
+                            isActive = download.status == DownloadStatus.MERGING
                         )
                     }
                 }
 
-                Spacer(modifier = Modifier.height(18.dp))
+                Spacer(modifier = Modifier.height(16.dp))
 
-                // Bottom Action buttons
-                if (download.isCompleted && download.localFilePath != null) {
+                val openTarget = download.mediaStoreUri ?: download.localFilePath
+                if (download.isCompleted && !openTarget.isNullOrBlank()) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         Button(
                             onClick = {
-                                FormatUtils.openDeviceGallery(context, download.localFilePath)
+                                FormatUtils.openDeviceGallery(context, openTarget, download.quality.name)
                                 onDismiss()
                             },
                             modifier = Modifier
@@ -328,7 +354,7 @@ fun ModernDownloadModal(
 
                         Button(
                             onClick = {
-                                onPlay(download.localFilePath)
+                                onPlay(openTarget)
                                 onDismiss()
                             },
                             modifier = Modifier
@@ -348,23 +374,77 @@ fun ModernDownloadModal(
                 } else {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         OutlinedButton(
                             onClick = onCancel,
                             modifier = Modifier
-                                .weight(1f)
-                                .height(46.dp),
+                                .weight(0.9f)
+                                .height(46.dp)
+                                .testTag("modal_cancel_button"),
                             shape = RoundedCornerShape(12.dp),
-                            colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White.copy(alpha = 0.8f))
+                            colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White.copy(alpha = 0.85f))
                         ) {
-                            Text("Cancel")
+                            Text("Cancel", fontSize = 12.sp)
+                        }
+
+                        if (download.isFailed) {
+                            Button(
+                                onClick = onRetry,
+                                modifier = Modifier
+                                    .weight(1.2f)
+                                    .height(46.dp)
+                                    .testTag("modal_retry_button"),
+                                shape = RoundedCornerShape(12.dp),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = ErrorRed,
+                                    contentColor = Color.White
+                                )
+                            ) {
+                                Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(17.dp))
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text("Retry", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                            }
+                        } else if (download.isPaused) {
+                            Button(
+                                onClick = onResume,
+                                modifier = Modifier
+                                    .weight(1.2f)
+                                    .height(46.dp)
+                                    .testTag("modal_resume_button"),
+                                shape = RoundedCornerShape(12.dp),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = NeonCyan,
+                                    contentColor = Color.Black
+                                )
+                            ) {
+                                Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text("Resume", fontWeight = FontWeight.ExtraBold, fontSize = 12.sp)
+                            }
+                        } else {
+                            Button(
+                                onClick = onPause,
+                                modifier = Modifier
+                                    .weight(1.1f)
+                                    .height(46.dp)
+                                    .testTag("modal_pause_button"),
+                                shape = RoundedCornerShape(12.dp),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = HdrGold.copy(alpha = 0.22f),
+                                    contentColor = HdrGold
+                                )
+                            ) {
+                                Icon(Icons.Default.Pause, contentDescription = null, modifier = Modifier.size(17.dp))
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text("Pause", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                            }
                         }
 
                         Button(
                             onClick = onMinimize,
                             modifier = Modifier
-                                .weight(1.2f)
+                                .weight(1f)
                                 .height(46.dp),
                             shape = RoundedCornerShape(12.dp),
                             colors = ButtonDefaults.buttonColors(
@@ -372,7 +452,9 @@ fun ModernDownloadModal(
                                 contentColor = NeonCyan
                             )
                         ) {
-                            Text("Background ↘", fontWeight = FontWeight.SemiBold)
+                            Icon(Icons.Default.Bolt, contentDescription = null, modifier = Modifier.size(15.dp))
+                            Spacer(modifier = Modifier.width(2.dp))
+                            Text("Hide", fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
                         }
                     }
                 }

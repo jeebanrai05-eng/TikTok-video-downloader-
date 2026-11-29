@@ -1,10 +1,10 @@
 # TikSave - Ultra HDR TikTok Downloader & AI Viral Studio
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
-[![Release](https://img.shields.io/badge/Release-v1.1.9-ff0050.svg)](https://github.com/jeebanrai05-eng/TikTok-video-downloader-/releases)
+[![Release](https://img.shields.io/badge/Release-v1.2.0-ff0050.svg)](https://github.com/jeebanrai05-eng/TikTok-video-downloader-/releases)
 [![GitHub Pages](https://img.shields.io/badge/GitHub%20Pages-Live-00C853?style=flat-square)](https://jeebanrai05-eng.github.io/TikTok-video-downloader-/)
 
-TikSave is a streamlined, high-speed TikTok media downloader and AI creator companion. Download TikTok videos without watermarks in pristine 8K 120FPS, HDR+ Ultra, HD 1080p, Photo Carousel Slides, and 320 kbps MP3 audio—all wrapped in an **Electric Midnight** Material 3 interface with fluid animations.
+TikSave is a streamlined, high-speed TikTok media downloader and AI creator companion. Download TikTok videos without watermarks in genuine 8K (4320p), 4K (2160p), 2K (1440p), 1080p Full HD, Original Master quality, Photo Carousel Slides, and 320 kbps MP3 audio—all wrapped in an **Electric Midnight** Material 3 interface with fluid animations.
 
 ---
 
@@ -16,18 +16,20 @@ TikSave is a streamlined, high-speed TikTok media downloader and AI creator comp
 
 ---
 
-## 📱 Android App (APK v1.1.9 Production Release)
+## 📱 Android App (APK v1.2.0 Production Release)
 
-- **Download Official Release APK:** [TikSave-Release.apk v1.1.9](https://github.com/jeebanrai05-eng/TikTok-video-downloader-/releases/download/v1.1.9/TikSave-Release.apk)
+- **Download Official Release APK:** [TikSave-Release.apk v1.2.0](https://github.com/jeebanrai05-eng/TikTok-video-downloader-/releases/download/v1.2.0/TikSave-Release.apk)
 
 ### ✨ Core Features
-- ⚡ **Multi-Link Batch Queue Saver (NEW in v1.1.9)**: Paste multiple TikTok links at once and save all videos, photo slides, or 320kbps MP3s automatically in the background.
-- 🌌 **360° Running Border Light & AMOLED Pro UI**: Continuous 5-second slow-motion electric cyan/blue running perimeter beam with deep obsidian surfaces and high-contrast typography.
-- 🎬 **8K 120FPS & HDR+ No-Watermark Downloads**: Resilient multi-header CDN streaming with automatic retry fallback recovery.
+- 🚀 **8K Ultra Video Engine (NEW in v1.2.0)**: Genuine resolution detection (8K 4320p, 4K 2160p, 2K 1440p, 1080p, 720p, Original Master) with hardware codec/HDR probing and honest source-quality reporting.
+- ⏸️ **Adaptive Parallel Transfers & Pause/Resume**: HTTP Range chunk acceleration with persisted pause/resume, automatic retry, live speed, ETA, and lossless `MediaMuxer` video+audio merging.
+- 🗑️ **Device Storage Library Deletion**: Removing or clearing saved items in Library deletes both app history and actual Gallery/MediaStore files cleanly.
+- ⚡ **Multi-Link Batch Queue Saver**: Paste multiple TikTok links at once and save all videos, photo slides, or 320kbps MP3s automatically in the background.
+- 🌌 **360° Running Border Light & AMOLED Pro UI**: Continuous 5-second slow-motion electric cyan/blue running perimeter beam with custom chromatic ring emblem and high-contrast typography.
 - 📸 **TikTok Photo Slide Mode**: Interactive horizontal photo slide gallery with 1-tap individual and batch HD image saves.
 - 🎵 **TikTok Audio Extractor (320 kbps MP3)**: Specialized sound profiles (Original Sound, High Sound Boost +6dB, and VFX & Dialogue Isolation).
 - ✨ **TikTok AI Viral Studio (Unlimited Dynamic Generation)**: Generates infinite non-repetitive FYP hooks, captions, and trending hashtags tailored for TikTok creators.
-- 💾 **Scoped Storage & MediaStore Compliant**: Saves directly to Device Gallery (`Pictures/TikSave`, `Movies/TikSave`, `Music/TikSave`) with accurate MIME handling.
+- 💾 **Scoped Storage & MediaStore Compliant**: Saves directly to Device Gallery (`Pictures/TikSave`, `Movies/TikSave`, `Music/TikSave`) with automatic temp-chunk storage optimization.
 - 🔄 **In-App Self-Updater**: Background update checker and 1-tap installation signed with the verified production `CN=TikSave` certificate.
 
 ---

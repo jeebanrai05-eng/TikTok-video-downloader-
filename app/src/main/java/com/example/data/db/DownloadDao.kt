@@ -12,6 +12,9 @@ interface DownloadDao {
     @Query("SELECT * FROM downloads ORDER BY downloadedAtMillis DESC")
     fun getAllDownloads(): Flow<List<DownloadItem>>
 
+    @Query("SELECT * FROM downloads")
+    suspend fun getAllDownloadsSnapshot(): List<DownloadItem>
+
     @Query("SELECT * FROM downloads WHERE isFavorite = 1 ORDER BY downloadedAtMillis DESC")
     fun getFavoriteDownloads(): Flow<List<DownloadItem>>
 

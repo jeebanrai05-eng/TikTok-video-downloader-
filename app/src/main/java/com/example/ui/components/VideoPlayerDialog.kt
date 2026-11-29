@@ -128,10 +128,12 @@ fun VideoPlayerDialog(
                     AndroidView(
                         factory = { ctx ->
                             VideoView(ctx).apply {
-                                val uri = if (mediaUrlOrPath.startsWith("http://") || mediaUrlOrPath.startsWith("https://")) {
-                                    Uri.parse(mediaUrlOrPath)
-                                } else {
-                                    Uri.parse("file://$mediaUrlOrPath")
+                                val uri = when {
+                                    mediaUrlOrPath.startsWith("http://") ||
+                                        mediaUrlOrPath.startsWith("https://") ||
+                                        mediaUrlOrPath.startsWith("content://") ||
+                                        mediaUrlOrPath.startsWith("file://") -> Uri.parse(mediaUrlOrPath)
+                                    else -> Uri.parse("file://$mediaUrlOrPath")
                                 }
 
                                 val mediaController = MediaController(ctx)

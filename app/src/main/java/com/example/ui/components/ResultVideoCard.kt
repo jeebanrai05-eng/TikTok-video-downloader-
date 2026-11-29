@@ -28,6 +28,7 @@ import androidx.compose.material.icons.filled.ChatBubbleOutline
 import androidx.compose.material.icons.filled.Collections
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.HighQuality
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Share
@@ -58,6 +59,7 @@ import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.example.data.model.DownloadQuality
 import com.example.data.model.VideoMetadata
+import com.example.data.model.VideoStreamOption
 import com.example.ui.theme.ElectricIndigo
 import com.example.ui.theme.HdrGold
 import com.example.ui.theme.NeonCyan
@@ -65,6 +67,8 @@ import com.example.ui.theme.NeonMagenta
 import com.example.ui.theme.ObsidianCardBorder
 import com.example.ui.theme.ObsidianSurface
 import com.example.ui.theme.ObsidianSurfaceVariant
+import com.example.ui.theme.SuccessGreen
+import com.example.ui.theme.TextSecondary
 import com.example.ui.util.FormatUtils
 
 @Composable
@@ -92,7 +96,7 @@ fun ResultVideoCard(
                 .fillMaxWidth()
                 .padding(16.dp)
         ) {
-            // Creator & TikTok Header
+            // Creator & Genuine Source Quality Badge Header
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically
@@ -126,12 +130,23 @@ fun ResultVideoCard(
 
                 Box(
                     modifier = Modifier
-                        .background(NeonMagenta.copy(alpha = 0.2f), RoundedCornerShape(8.dp))
-                        .border(1.dp, NeonMagenta.copy(alpha = 0.7f), RoundedCornerShape(8.dp))
+                        .background(
+                            if (metadata.hasGenuine8k) HdrGold.copy(alpha = 0.22f) else NeonMagenta.copy(alpha = 0.2f),
+                            RoundedCornerShape(8.dp)
+                        )
+                        .border(
+                            1.dp,
+                            if (metadata.hasGenuine8k) HdrGold else NeonMagenta.copy(alpha = 0.7f),
+                            RoundedCornerShape(8.dp)
+                        )
                         .padding(horizontal = 8.dp, vertical = 4.dp)
                 ) {
                     Text(
-                        text = if (metadata.isPhotoSlide) "📸 Photo Slides" else "🎵 TikTok HD",
+                        text = if (metadata.isPhotoSlide) {
+                            "📸 Photo Slides"
+                        } else {
+                            "🎬 ${metadata.maxDetectedResolution}"
+                        },
                         style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold),
                         color = Color.White,
                         fontSize = 10.sp
@@ -149,7 +164,7 @@ fun ResultVideoCard(
                     .clip(RoundedCornerShape(16.dp))
                     .background(Color.Black)
                     .clickable {
-                        val previewUrl = metadata.ultraHdrUrl.ifEmpty { metadata.standardHdUrl }
+                        val previewUrl = metadata.bestVideoUrl
                         if (previewUrl.isNotBlank()) {
                             onPreviewClick(previewUrl, metadata.title)
                         }
@@ -173,7 +188,7 @@ fun ResultVideoCard(
                         )
                 )
 
-                if (!metadata.isPhotoSlide || metadata.standardHdUrl.isNotBlank()) {
+                if (!metadata.isPhotoSlide || metadata.bestVideoUrl.isNotBlank()) {
                     Box(
                         modifier = Modifier
                             .align(Alignment.Center)
@@ -231,6 +246,66 @@ fun ResultVideoCard(
                 MetricItem(Icons.Default.Favorite, FormatUtils.formatCount(metadata.likeCount), tint = NeonMagenta)
                 MetricItem(Icons.Default.ChatBubbleOutline, FormatUtils.formatCount(metadata.commentCount))
                 MetricItem(Icons.Default.Share, FormatUtils.formatCount(metadata.shareCount))
+            }
+
+            // Genuine Source Quality Inspection Banner
+            if (!metadata.isPhotoSlide) {
+                Spacer(modifier = Modifier.height(12.dp))
+                val specDetails = buildList {
+                    if (metadata.sourceWidth > 0 && metadata.sourceHeight > 0) {
+                        add("${metadata.sourceWidth}×${metadata.sourceHeight}")
+                    }
+                    if (metadata.sourceFps > 0) add("${metadata.sourceFps}FPS")
+                    if (metadata.hasHdr) add("HDR")
+                    if (metadata.sourceCodec.isNotBlank()) add(metadata.sourceCodec)
+                    if (metadata.sourceBitrateBps > 0L) add("${metadata.sourceBitrateBps / 1000L} kbps")
+                }.joinToString(" • ").ifBlank { metadata.maxDetectedResolution }
+
+                Surface(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .border(1.dp, NeonCyan.copy(alpha = 0.35f), RoundedCornerShape(12.dp))
+                        .testTag("source_quality_report_banner"),
+                    color = ObsidianSurfaceVariant
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                            Icon(
+                                imageVector = Icons.Default.HighQuality,
+                                contentDescription = null,
+                                tint = if (metadata.hasGenuine8k) HdrGold else NeonCyan,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Column {
+                                Text(
+                                    text = "Verified Source: $specDetails",
+                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                    color = Color.White,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = if (metadata.hasGenuine8k) {
+                                        "Genuine 8K source detected • Lossless preservation"
+                                    } else {
+                                        "Max in source: ${metadata.maxDetectedResolution} (No fake 8K upscaling)"
+                                    },
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = TextSecondary,
+                                    fontSize = 10.sp
+                                )
+                            }
+                        }
+                    }
+                }
             }
 
             Spacer(modifier = Modifier.height(14.dp))
@@ -405,7 +480,7 @@ fun ResultVideoCard(
 
             // Quality Selection Header
             Text(
-                text = "SELECT DOWNLOAD RESOLUTION",
+                text = "SELECT GENUINE STREAM RESOLUTION",
                 style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                 color = NeonCyan,
                 letterSpacing = 1.sp
@@ -413,27 +488,40 @@ fun ResultVideoCard(
 
             Spacer(modifier = Modifier.height(10.dp))
 
-            metadata.availableQualities.forEach { q ->
-                val size = when (q) {
-                    DownloadQuality.ULTRA_8K_120FPS -> metadata.ultra8kSize
-                    DownloadQuality.HDR_ULTRA -> metadata.ultraHdrSize
-                    DownloadQuality.HD_STANDARD -> metadata.standardHdSize
-                    DownloadQuality.NORMAL_720P -> metadata.normal720pSize
-                    DownloadQuality.LOW_480P -> metadata.low480pSize
-                    DownloadQuality.AUDIO_ONLY, DownloadQuality.AUDIO_HIGH_SOUND, DownloadQuality.AUDIO_VFX_SOUND -> 4_200_000L
-                    DownloadQuality.PHOTO_SLIDE_ULTRA, DownloadQuality.COVER_IMAGE -> 1_800_000L
+            if (metadata.streamOptions.isNotEmpty() && !metadata.isPhotoSlide) {
+                metadata.streamOptions.forEach { opt ->
+                    StreamOptionRow(
+                        option = opt,
+                        isSelected = selectedQuality == opt.quality,
+                        onSelect = { onQualitySelected(opt.quality) }
+                    )
                 }
-                QualityOptionRow(
-                    quality = q,
-                    isSelected = selectedQuality == q,
-                    fileSize = size,
-                    onSelect = { onQualitySelected(q) }
-                )
+            } else {
+                metadata.availableQualities.forEach { q ->
+                    val size = when (q) {
+                        DownloadQuality.ULTRA_8K_120FPS -> metadata.ultra8kSize
+                        DownloadQuality.HDR_ULTRA -> metadata.ultraHdrSize
+                        DownloadQuality.QHD_2K -> metadata.qhd2kSize
+                        DownloadQuality.HD_STANDARD -> metadata.standardHdSize
+                        DownloadQuality.NORMAL_720P -> metadata.normal720pSize
+                        DownloadQuality.LOW_480P -> metadata.low480pSize
+                        DownloadQuality.AUDIO_ONLY, DownloadQuality.AUDIO_HIGH_SOUND, DownloadQuality.AUDIO_VFX_SOUND -> 4_200_000L
+                        DownloadQuality.PHOTO_SLIDE_ULTRA, DownloadQuality.COVER_IMAGE -> 1_800_000L
+                    }
+                    QualityOptionRow(
+                        quality = q,
+                        isSelected = selectedQuality == q,
+                        fileSize = size,
+                        onSelect = { onQualitySelected(q) }
+                    )
+                }
             }
 
             Spacer(modifier = Modifier.height(16.dp))
 
-            // Main Download Button
+            val selectedOpt = metadata.resolveOption(selectedQuality)
+            val buttonLabel = selectedOpt?.badge ?: selectedQuality.badge
+
             Button(
                 onClick = { onDownloadClick(metadata, selectedQuality) },
                 modifier = Modifier
@@ -453,7 +541,7 @@ fun ResultVideoCard(
                 )
                 Spacer(modifier = Modifier.width(8.dp))
                 Text(
-                    text = "DOWNLOAD ${selectedQuality.badge.uppercase()}",
+                    text = "DOWNLOAD ${buttonLabel.uppercase()}",
                     style = MaterialTheme.typography.titleMedium.copy(
                         fontWeight = FontWeight.Black,
                         letterSpacing = 0.5.sp
@@ -463,7 +551,6 @@ fun ResultVideoCard(
 
             Spacer(modifier = Modifier.height(10.dp))
 
-            // Secondary Actions Row
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -514,6 +601,103 @@ private fun MetricItem(
         Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(14.dp))
         Spacer(modifier = Modifier.width(4.dp))
         Text(value, style = MaterialTheme.typography.labelSmall, color = Color.White.copy(alpha = 0.85f))
+    }
+}
+
+@Composable
+private fun StreamOptionRow(
+    option: VideoStreamOption,
+    isSelected: Boolean,
+    onSelect: () -> Unit
+) {
+    val borderColor by animateColorAsState(
+        targetValue = when {
+            isSelected -> NeonCyan
+            option.isOriginalSource -> HdrGold.copy(alpha = 0.45f)
+            else -> ObsidianCardBorder
+        },
+        animationSpec = tween(200),
+        label = "stream_border"
+    )
+    val bgColor by animateColorAsState(
+        targetValue = if (isSelected) NeonCyan.copy(alpha = 0.14f) else ObsidianSurfaceVariant,
+        animationSpec = tween(200),
+        label = "stream_bg"
+    )
+
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 3.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .border(1.dp, borderColor, RoundedCornerShape(12.dp))
+            .clickable { onSelect() }
+            .testTag("quality_option_${option.quality.name}"),
+        color = bgColor
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = option.label,
+                        style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
+                        color = if (isSelected) NeonCyan else Color.White,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    if (option.isOriginalSource) {
+                        Box(
+                            modifier = Modifier
+                                .background(SuccessGreen.copy(alpha = 0.18f), RoundedCornerShape(5.dp))
+                                .padding(horizontal = 5.dp, vertical = 2.dp)
+                        ) {
+                            Text(
+                                text = "ORIGINAL",
+                                fontSize = 9.sp,
+                                fontWeight = FontWeight.Black,
+                                color = SuccessGreen
+                            )
+                        }
+                    } else if (option.isGenuine8k) {
+                        Box(
+                            modifier = Modifier
+                                .background(HdrGold.copy(alpha = 0.22f), RoundedCornerShape(5.dp))
+                                .padding(horizontal = 5.dp, vertical = 2.dp)
+                        ) {
+                            Text(
+                                text = "8K UHD",
+                                fontSize = 9.sp,
+                                fontWeight = FontWeight.Black,
+                                color = HdrGold
+                            )
+                        }
+                    }
+                }
+                Text(
+                    text = option.description.ifBlank { option.quality.description },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Color.White.copy(alpha = 0.68f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    fontSize = 11.sp
+                )
+            }
+
+            Spacer(modifier = Modifier.width(8.dp))
+
+            Text(
+                text = if (option.sizeBytes > 0L) FormatUtils.formatBytes(option.sizeBytes) else option.tier.shortBadge,
+                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                color = if (isSelected) NeonCyan else Color.White.copy(alpha = 0.78f)
+            )
+        }
     }
 }
 
