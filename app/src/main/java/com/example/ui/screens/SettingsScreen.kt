@@ -26,6 +26,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
+import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.CleaningServices
 import androidx.compose.material.icons.filled.ContentCopy
@@ -37,6 +38,7 @@ import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material.icons.filled.VerifiedUser
 import androidx.compose.material.icons.filled.Wifi
+import com.example.ui.theme.SuccessGreen
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -81,6 +83,8 @@ fun SettingsScreen(
     onAutoClipboardChange: (Boolean) -> Unit,
     wifiOnlyEnabled: Boolean,
     onWifiOnlyChange: (Boolean) -> Unit,
+    loudSoundEnabled: Boolean = true,
+    onLoudSoundChange: (Boolean) -> Unit = {},
     onClearCache: () -> Unit,
     onCheckForUpdates: () -> Unit,
     isCheckingForUpdates: Boolean = false,
@@ -103,7 +107,7 @@ fun SettingsScreen(
                 color = Color.White
             )
             Text(
-                text = "Configure TikTok 8K 120FPS stream processing & app preferences",
+                text = "Configure TikTok 4K 120FPS / 8K stream processing & loud audio engine",
                 style = MaterialTheme.typography.bodySmall,
                 color = TextSecondary
             )
@@ -120,7 +124,7 @@ fun SettingsScreen(
             ) {
                 Column(modifier = Modifier.padding(16.dp)) {
                     Text(
-                        text = "8K 120FPS & TIKTOK STREAM ENGINE",
+                        text = "4K 120FPS & 8K ULTRA ENGINE",
                         style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                         color = NeonCyan,
                         letterSpacing = 1.sp
@@ -131,8 +135,8 @@ fun SettingsScreen(
                     SettingToggleRow(
                         icon = Icons.Default.Bolt,
                         iconTint = NeonCyan,
-                        title = "8K / 4K Max Original Priority",
-                        subtitle = "Auto-select highest genuine resolution available in source",
+                        title = "4K 120FPS / 8K Max Original Priority",
+                        subtitle = "Auto-select genuine 4K 120FPS or 8K stream when available",
                         checked = ultra8k120FpsEnabled,
                         onCheckedChange = onUltra8k120FpsChange
                     )
@@ -140,10 +144,22 @@ fun SettingsScreen(
                     Spacer(modifier = Modifier.height(14.dp))
 
                     SettingToggleRow(
+                        icon = Icons.AutoMirrored.Filled.VolumeUp,
+                        iconTint = SuccessGreen,
+                        title = "Original Loud Sound (+6dB)",
+                        subtitle = "Peak-safe crystal audio boost without clipping; keeps video lossless",
+                        checked = loudSoundEnabled,
+                        onCheckedChange = onLoudSoundChange,
+                        switchTestTag = "switch_loud_sound"
+                    )
+
+                    Spacer(modifier = Modifier.height(14.dp))
+
+                    SettingToggleRow(
                         icon = Icons.Default.HighQuality,
                         iconTint = HdrGold,
-                        title = "HDR & 60FPS Bitrate Priority",
-                        subtitle = "Request highest bitrate + original FPS from TikTok CDN",
+                        title = "HDR & 120FPS Bitrate Priority",
+                        subtitle = "Request highest bitrate + smooth FPS from TikTok CDN",
                         checked = hdrBoostEnabled,
                         onCheckedChange = onHdrBoostChange
                     )
@@ -176,7 +192,7 @@ fun SettingsScreen(
                         icon = Icons.Default.Wifi,
                         iconTint = Color.White,
                         title = "Prefer Wi-Fi for Large Streams",
-                        subtitle = "Conserve mobile data during 8K / Photo Carousel downloads",
+                        subtitle = "Conserve mobile data during 4K/8K & Photo Carousel downloads",
                         checked = wifiOnlyEnabled,
                         onCheckedChange = onWifiOnlyChange
                     )
@@ -294,7 +310,7 @@ fun SettingsScreen(
                                 color = Color.White
                             )
                             Text(
-                                text = "Build ${BuildConfig.VERSION_CODE} • 8K Ultra Video Engine & AI Studio",
+                                text = "Build ${BuildConfig.VERSION_CODE} • 4K 120FPS & Loud Audio Ultra Engine",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = TextSecondary
                             )
@@ -448,7 +464,8 @@ private fun SettingToggleRow(
     title: String,
     subtitle: String,
     checked: Boolean,
-    onCheckedChange: (Boolean) -> Unit
+    onCheckedChange: (Boolean) -> Unit,
+    switchTestTag: String? = null
 ) {
     Row(
         modifier = Modifier.fillMaxWidth(),
@@ -486,6 +503,7 @@ private fun SettingToggleRow(
         Switch(
             checked = checked,
             onCheckedChange = onCheckedChange,
+            modifier = if (switchTestTag != null) Modifier.testTag(switchTestTag) else Modifier,
             colors = SwitchDefaults.colors(
                 checkedThumbColor = Color.Black,
                 checkedTrackColor = NeonCyan,

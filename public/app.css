@@ -2283,3 +2283,300 @@ input:checked + .slider:before {
   background: rgba(4, 7, 16, 0.96);
   border-top: 1px solid rgba(0, 245, 224, 0.2);
 }
+
+/* ==========================================================================
+   TikSave Web v1.2.1 - Studio Download Modal, Bento Telemetry & Loud Sound Pill
+   ========================================================================== */
+
+.btn-studio-gradient {
+  background: linear-gradient(90deg, var(--neon-cyan) 0%, var(--electric-blue) 52%, var(--success-green) 100%);
+  color: #021114;
+  font-weight: 900;
+  letter-spacing: 0.4px;
+  box-shadow: 0 6px 24px rgba(0, 245, 224, 0.34);
+}
+
+.btn-studio-gradient:hover {
+  background: linear-gradient(90deg, #42fff0 0%, #38bdf8 52%, #2bfca0 100%);
+  color: #021114;
+}
+
+.loud-toggle-pill {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  background: rgba(16, 232, 138, 0.09);
+  border: 1px solid rgba(16, 232, 138, 0.5);
+  border-radius: 14px;
+  padding: 10px 12px;
+  margin-bottom: 14px;
+  cursor: pointer;
+  transition: var(--transition);
+}
+
+.loud-toggle-pill.off {
+  background: var(--surface-variant);
+  border-color: var(--card-border);
+}
+
+.loud-toggle-left {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.loud-icon-badge {
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  background: rgba(16, 232, 138, 0.18);
+  color: var(--success-green);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.loud-toggle-pill.off .loud-icon-badge {
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--text-secondary);
+}
+
+.loud-title {
+  font-size: 12.5px;
+  font-weight: 800;
+  color: #FFFFFF;
+}
+
+.loud-sub {
+  font-size: 10.5px;
+  color: var(--success-green);
+}
+
+.loud-toggle-pill.off .loud-sub {
+  color: var(--text-secondary);
+}
+
+.modal-content.modal-studio {
+  background: linear-gradient(180deg, #091224 0%, #060B16 55%, #0B0819 100%);
+  border: 1.5px solid rgba(0, 245, 224, 0.55);
+  border-radius: 28px;
+  max-width: 440px;
+  box-shadow: 0 18px 50px rgba(0, 0, 0, 0.85), 0 0 32px rgba(0, 245, 224, 0.18);
+}
+
+.modal-dl-engine-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 5px 12px;
+  border-radius: 999px;
+  background: rgba(0, 245, 224, 0.14);
+  border: 1px solid rgba(0, 245, 224, 0.52);
+  color: var(--neon-cyan);
+  font-size: 10.5px;
+  font-weight: 900;
+  letter-spacing: 0.7px;
+}
+
+.modal-close-circle {
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  background: var(--surface-variant);
+  border: 1px solid var(--card-border);
+  color: var(--text-secondary);
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 14px;
+}
+
+.modal-studio .progress-circle-wrap {
+  width: 146px;
+  height: 146px;
+  margin-bottom: 14px;
+}
+
+.modal-studio .progress-circle-svg {
+  width: 146px;
+  height: 146px;
+}
+
+.progress-ring-orbit {
+  position: absolute;
+  inset: 2px;
+  border-radius: 50%;
+  border: 2px solid transparent;
+  border-top-color: rgba(0, 245, 224, 0.45);
+  border-right-color: rgba(255, 31, 122, 0.35);
+  animation: spin 2.2s linear infinite;
+  pointer-events: none;
+}
+
+.modal-studio .progress-circle-bg {
+  stroke: #1A2540;
+  stroke-width: 10;
+}
+
+.modal-studio .progress-circle-bar {
+  stroke: url(#modalProgressGrad);
+  stroke-width: 10;
+  stroke-dasharray: 351.86;
+  stroke-dashoffset: 351.86;
+}
+
+.progress-center-stack {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.modal-studio .progress-circle-text {
+  position: static;
+  transform: none;
+  font-size: 26px;
+  font-weight: 900;
+  line-height: 1.1;
+}
+
+.progress-inner-badge {
+  font-size: 10px;
+  font-weight: 800;
+  color: var(--neon-cyan);
+  letter-spacing: 0.6px;
+}
+
+.modal-spec-chips {
+  display: flex;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 10px 0 14px 0;
+}
+
+.spec-chip {
+  font-size: 10px;
+  font-weight: 800;
+  padding: 4px 8px;
+  border-radius: 8px;
+  color: #FFFFFF;
+}
+
+.spec-chip.cyan {
+  background: rgba(0, 245, 224, 0.14);
+  border: 1px solid rgba(0, 245, 224, 0.45);
+  color: var(--neon-cyan);
+}
+
+.spec-chip.gold {
+  background: rgba(255, 200, 61, 0.14);
+  border: 1px solid rgba(255, 200, 61, 0.45);
+  color: var(--hdr-gold);
+}
+
+.spec-chip.green {
+  background: rgba(16, 232, 138, 0.14);
+  border: 1px solid rgba(16, 232, 138, 0.45);
+  color: var(--success-green);
+}
+
+.modal-bento-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.bento-cell {
+  background: var(--surface-obsidian);
+  border: 1px solid var(--card-border);
+  border-radius: 12px;
+  padding: 8px 6px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.bento-label {
+  font-size: 9px;
+  font-weight: 700;
+  color: var(--text-tertiary);
+  letter-spacing: 0.6px;
+}
+
+.bento-val {
+  font-size: 13px;
+  font-weight: 800;
+  color: #FFFFFF;
+  margin-top: 2px;
+}
+
+.bento-val.gold { color: var(--hdr-gold); }
+.bento-val.cyan { color: var(--neon-cyan); }
+
+.bento-sub {
+  font-size: 9px;
+  color: var(--text-secondary);
+}
+
+.modal-pipeline-bar {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+  background: var(--surface-variant);
+  border: 1px solid var(--card-border);
+  border-radius: 14px;
+  padding: 9px 8px;
+}
+
+.pipeline-pill {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  font-size: 10px;
+  font-weight: 600;
+  color: var(--text-tertiary);
+}
+
+.pipe-num {
+  width: 17px;
+  height: 17px;
+  border-radius: 50%;
+  background: #232E47;
+  color: var(--text-secondary);
+  font-size: 9px;
+  font-weight: 900;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.pipeline-pill.active {
+  color: #FFFFFF;
+  font-weight: 700;
+}
+
+.pipeline-pill.active .pipe-num {
+  background: var(--neon-cyan);
+  color: #021114;
+}
+
+.pipeline-pill.done {
+  color: var(--success-green);
+  font-weight: 700;
+}
+
+.pipeline-pill.done .pipe-num {
+  background: var(--success-green);
+  color: #021114;
+}
+

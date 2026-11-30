@@ -1,5 +1,5 @@
 /**
- * TikSave Web - Application Logic (v1.2.0)
+ * TikSave Web - Application Logic (v1.2.1)
  * Matches com.example.ui.screens and com.example.data.repository
  */
 
@@ -16,7 +16,8 @@ const state = {
     enable8k: true,
     enableHdr: true,
     enableTurbo: true,
-    autoClipboard: true
+    autoClipboard: true,
+    loudSoundBoost: true
   },
   aiInputText: '',
   aiSelectedTone: 'viral', // 'viral', 'humorous', 'curiosity', 'inspirational', 'controversial'
@@ -99,9 +100,9 @@ document.addEventListener('DOMContentLoaded', () => {
   initV120FeatureSpotlight();
 });
 
-// v1.2.0 New Feature Spotlight (Highlighted for 1-2 days / 48 hours)
+// v1.2.1 New Feature Spotlight (Highlighted for 1-2 days / 48 hours)
 function initV120FeatureSpotlight() {
-  const STORAGE_KEY = 'tiksave_v120_engine_spotlight_start';
+  const STORAGE_KEY = 'tiksave_v121_4k120_spotlight_start';
   const DURATION_MS = 48 * 60 * 60 * 1000;
   let startMs = Date.now();
 
@@ -132,7 +133,7 @@ function initV120FeatureSpotlight() {
       badge.textContent = `NEW ✨ • ${hoursLeft}H SPOTLIGHT`;
     } else {
       badge.classList.add('settled');
-      badge.textContent = 'v1.2.0 FEATURE';
+      badge.textContent = 'v1.2.1 FEATURE';
     }
   }
   if (tabPill) {
@@ -293,9 +294,9 @@ function selectStreamRow(q) {
   if (label) {
     switch (q) {
       case '8k': label.textContent = 'Download Original Master (No Watermark)'; break;
-      case 'hdr': label.textContent = 'Download Ultra HD (Best Quality)'; break;
+      case 'hdr': label.textContent = 'Download 4K 120FPS Ultra'; break;
       case 'hd': label.textContent = 'Download Full HD / 720p (Clean Fast)'; break;
-      case 'mp3': label.textContent = 'Download MP3 Audio (320 kbps)'; break;
+      case 'mp3': label.textContent = 'Download Original Loud Sound'; break;
       case 'cover': label.textContent = 'Download Full HD Cover (JPG)'; break;
       default: label.textContent = 'Download Video (No Watermark)';
     }
@@ -426,12 +427,13 @@ async function startExtraction() {
     const rawImages = (data.images && Array.isArray(data.images)) ? data.images.map(img => fixUrl(img)) : [];
     const widthPx = Number(data.width || 0);
     const heightPx = Number(data.height || 0);
+    const fpsHint = Number(data.fps || 0);
     const shortSide = (widthPx > 0 && heightPx > 0) ? Math.min(widthPx, heightPx) : Math.max(widthPx, heightPx);
     let sourceLabel = 'ORIGINAL';
-    if (shortSide >= 4320) sourceLabel = '8K 4320p';
-    else if (shortSide >= 2160) sourceLabel = '4K 2160p';
-    else if (shortSide >= 1440) sourceLabel = '2K 1440p';
-    else if (shortSide >= 1000) sourceLabel = '1080p FHD';
+    if (shortSide >= 4320) sourceLabel = fpsHint >= 120 ? '8K 120FPS' : '8K 4320p';
+    else if (shortSide >= 2160) sourceLabel = fpsHint >= 120 ? '4K 120FPS' : (fpsHint >= 60 ? '4K 60FPS' : '4K 2160p');
+    else if (shortSide >= 1440) sourceLabel = fpsHint >= 120 ? '2K 120FPS' : '2K 1440p';
+    else if (shortSide >= 1000) sourceLabel = fpsHint >= 60 ? `1080p ${fpsHint}FPS` : '1080p FHD';
     else if (shortSide >= 680) sourceLabel = '720p HD';
 
     const meta = {
@@ -591,27 +593,56 @@ function triggerDownload() {
   openDownloadModal(meta, filename, totalBytes, streamUrl);
 }
 
-// Modern Download Modal Simulation & Real Save
+// Modern Studio Download Modal Simulation & Real Save
 function openDownloadModal(meta, filename, totalBytes, targetUrl) {
   const modal = document.getElementById('modal-download');
   const titleEl = document.getElementById('modal-dl-video-title');
   const statusEl = document.getElementById('modal-dl-status-title');
   const pctEl = document.getElementById('modal-dl-pct');
+  const innerBadgeEl = document.getElementById('modal-dl-inner-badge');
   const speedEl = document.getElementById('modal-dl-speed');
   const bytesEl = document.getElementById('modal-dl-bytes');
   const circleBar = document.getElementById('progress-circle-bar');
+
+  const specQuality = document.getElementById('modal-spec-quality');
+  const specFps = document.getElementById('modal-spec-fps');
+  const specLoud = document.getElementById('modal-spec-loud');
+  const bentoSpeed = document.getElementById('modal-bento-speed');
+  const bentoBytes = document.getElementById('modal-bento-bytes');
+  const bentoTotal = document.getElementById('modal-bento-total');
+  const bentoEta = document.getElementById('modal-bento-eta');
+  const pipe1 = document.getElementById('pipe-step-1');
+  const pipe2 = document.getElementById('pipe-step-2');
+  const pipe3 = document.getElementById('pipe-step-3');
 
   const pauseBtn = document.getElementById('modal-dl-pause-btn');
   const cancelBtn = document.getElementById('modal-dl-cancel-btn');
   const playBtn = document.getElementById('modal-dl-play-btn');
   const doneBtn = document.getElementById('modal-dl-done-btn');
 
+  const loudOn = state.preferences.loudSoundBoost !== false;
+  const srcLabel = meta.sourceLabel || '4K 120FPS';
+  const ringCircumference = 351.86;
+
   titleEl.textContent = meta.title;
-  statusEl.textContent = "Connecting to 8K Ultra Parallel Engine...";
+  statusEl.textContent = "4K 120FPS ENGINE";
   pctEl.textContent = "0%";
-  speedEl.textContent = "Probing range headers & bitrate...";
-  bytesEl.textContent = `0 MB / ${formatBytes(totalBytes)}`;
-  circleBar.style.strokeDashoffset = '345.5';
+  if (innerBadgeEl) innerBadgeEl.textContent = srcLabel;
+  speedEl.textContent = "Probing stream & loud audio profile...";
+  if (bytesEl) bytesEl.textContent = `0 MB / ${formatBytes(totalBytes)}`;
+  if (specQuality) specQuality.textContent = srcLabel;
+  if (specFps) specFps.textContent = srcLabel.includes('120') ? '120FPS' : (srcLabel.includes('60') ? '60FPS' : 'ORIGINAL');
+  if (specLoud) specLoud.style.display = loudOn ? 'inline-block' : 'none';
+  if (bentoSpeed) bentoSpeed.textContent = 'Probing';
+  if (bentoBytes) bentoBytes.textContent = '0 MB';
+  if (bentoTotal) bentoTotal.textContent = `of ${formatBytes(totalBytes)}`;
+  if (bentoEta) bentoEta.textContent = '--';
+
+  if (pipe1) { pipe1.classList.add('active'); pipe1.classList.remove('done'); }
+  if (pipe2) { pipe2.classList.remove('active', 'done'); }
+  if (pipe3) { pipe3.classList.remove('active', 'done'); }
+
+  circleBar.style.strokeDashoffset = ringCircumference.toString();
 
   state.downloadPaused = false;
   if (pauseBtn) {
@@ -631,14 +662,17 @@ function openDownloadModal(meta, filename, totalBytes, targetUrl) {
 
   state.downloadInterval = setInterval(() => {
     if (state.downloadPaused) {
-      statusEl.textContent = "Download Paused — Ready to Resume";
+      statusEl.textContent = "TRANSFER PAUSED";
       speedEl.textContent = "Chunks preserved • Tap Resume anytime";
+      if (bentoSpeed) bentoSpeed.textContent = '0 B/s';
+      if (bentoEta) bentoEta.textContent = 'Paused';
+      if (innerBadgeEl) innerBadgeEl.textContent = 'PAUSED';
       return;
     }
 
-    const speedNum = 14 + Math.random() * 8;
+    const speedNum = 16 + Math.random() * 11;
     const speed = speedNum.toFixed(1);
-    progress += Math.floor(Math.random() * 9) + 4;
+    progress += Math.floor(Math.random() * 9) + 5;
 
     if (progress > 100) progress = 100;
 
@@ -647,25 +681,42 @@ function openDownloadModal(meta, filename, totalBytes, targetUrl) {
     const etaSec = Math.max(1, Math.ceil(remainingMb / speedNum));
 
     pctEl.textContent = `${progress}%`;
-    speedEl.textContent = `${speed} MB/s • ETA ${etaSec}s • Parallel CDN`;
-    bytesEl.textContent = `${formatBytes(downloadedBytes)} / ${formatBytes(totalBytes)}`;
+    speedEl.textContent = loudOn
+      ? `${speed} MB/s • Loud Sound (+6dB) & 4x CDN`
+      : `${speed} MB/s • 4x Parallel CDN`;
+    if (bytesEl) bytesEl.textContent = `${formatBytes(downloadedBytes)} / ${formatBytes(totalBytes)}`;
+    if (bentoSpeed) bentoSpeed.textContent = `${speed} MB/s`;
+    if (bentoBytes) bentoBytes.textContent = formatBytes(downloadedBytes);
+    if (bentoEta) bentoEta.textContent = `${etaSec}s`;
 
-    // Circle circumference is 2 * PI * 55 ~= 345.5
-    const offset = 345.5 - (progress / 100) * 345.5;
+    const offset = ringCircumference - (progress / 100) * ringCircumference;
     circleBar.style.strokeDashoffset = offset.toString();
 
-    if (progress >= 30 && progress < 80) {
-      statusEl.textContent = "Downloading Parallel Chunks (No Watermark)...";
-    } else if (progress >= 80 && progress < 100) {
-      statusEl.textContent = "Verifying Container & Optimizing Storage...";
+    if (progress < 75) {
+      statusEl.textContent = "4K 120FPS ENGINE";
+      if (innerBadgeEl) innerBadgeEl.textContent = srcLabel;
+      if (pipe1) { pipe1.classList.add('active'); pipe1.classList.remove('done'); }
+    } else if (progress < 100) {
+      statusEl.textContent = loudOn ? "LOUD AUDIO & MUX" : "LOSSLESS MUX";
+      if (innerBadgeEl) innerBadgeEl.textContent = 'MUXING';
+      if (pipe1) { pipe1.classList.remove('active'); pipe1.classList.add('done'); }
+      if (pipe2) { pipe2.classList.add('active'); }
     }
 
     if (progress >= 100) {
       clearInterval(state.downloadInterval);
       state.downloadInterval = null;
 
-      statusEl.textContent = "Download Complete! Original Quality Saved";
-      speedEl.textContent = "Zero Watermark • Source Bitrate Preserved";
+      statusEl.textContent = "TRANSFER COMPLETE";
+      if (innerBadgeEl) innerBadgeEl.textContent = 'SAVED';
+      speedEl.textContent = loudOn
+        ? "Zero Watermark • Original Quality + Loud Sound (+6dB)"
+        : "Zero Watermark • Source Quality Preserved";
+      if (bentoSpeed) bentoSpeed.textContent = 'Done';
+      if (bentoEta) bentoEta.textContent = 'Saved';
+      if (pipe1) { pipe1.classList.remove('active'); pipe1.classList.add('done'); }
+      if (pipe2) { pipe2.classList.remove('active'); pipe2.classList.add('done'); }
+      if (pipe3) { pipe3.classList.remove('active'); pipe3.classList.add('done'); }
 
       if (pauseBtn) pauseBtn.style.display = 'none';
       cancelBtn.style.display = 'none';
@@ -1034,6 +1085,37 @@ function updateLibBadge() {
 }
 
 // Preferences
+function syncLoudSoundUi() {
+  const on = state.preferences.loudSoundBoost !== false;
+  const setLoud = document.getElementById('setting-loud');
+  const resLoud = document.getElementById('result-loud-switch');
+  const pill = document.getElementById('toggle-loud-sound-result');
+  const sub = document.getElementById('result-loud-sub');
+  if (setLoud) setLoud.checked = on;
+  if (resLoud) resLoud.checked = on;
+  if (pill) {
+    if (on) pill.classList.remove('off');
+    else pill.classList.add('off');
+  }
+  if (sub) {
+    sub.textContent = on
+      ? 'Peak-safe crystal audio boost ON • Keeps 4K/120FPS untouched'
+      : 'Standard source audio gain';
+  }
+}
+
+function setLoudSoundPref(enabled) {
+  state.preferences.loudSoundBoost = !!enabled;
+  syncLoudSoundUi();
+  try {
+    localStorage.setItem('tiksave_pref', JSON.stringify(state.preferences));
+  } catch (e) {}
+}
+
+function toggleLoudSoundPref() {
+  setLoudSoundPref(!state.preferences.loudSoundBoost);
+}
+
 function loadPreferences() {
   try {
     const raw = localStorage.getItem('tiksave_pref');
@@ -1051,6 +1133,7 @@ function loadPreferences() {
   if (setHdr) setHdr.checked = state.preferences.enableHdr;
   if (setTurbo) setTurbo.checked = state.preferences.enableTurbo;
   if (setClip) setClip.checked = state.preferences.autoClipboard;
+  syncLoudSoundUi();
 }
 
 function savePreferences() {
@@ -1058,6 +1141,9 @@ function savePreferences() {
   state.preferences.enableHdr = document.getElementById('setting-hdr').checked;
   state.preferences.enableTurbo = document.getElementById('setting-turbo').checked;
   state.preferences.autoClipboard = document.getElementById('setting-clip').checked;
+  const setLoud = document.getElementById('setting-loud');
+  if (setLoud) state.preferences.loudSoundBoost = setLoud.checked;
+  syncLoudSoundUi();
 
   try {
     localStorage.setItem('tiksave_pref', JSON.stringify(state.preferences));

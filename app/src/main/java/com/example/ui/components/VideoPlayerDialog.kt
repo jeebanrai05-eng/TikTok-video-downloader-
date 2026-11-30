@@ -1,9 +1,12 @@
 package com.example.ui.components
 
+import android.media.audiofx.LoudnessEnhancer
 import android.net.Uri
 import android.widget.MediaController
 import android.widget.VideoView
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -19,6 +22,7 @@ import com.example.ui.util.FormatUtils
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.CircularProgressIndicator
@@ -42,21 +46,29 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.example.ui.theme.NeonCyan
+import com.example.ui.theme.ObsidianCardBorder
 import com.example.ui.theme.ObsidianSurface
+import com.example.ui.theme.ObsidianSurfaceVariant
+import com.example.ui.theme.SuccessGreen
+import com.example.ui.theme.TextSecondary
 
 @Composable
 fun VideoPlayerDialog(
     mediaUrlOrPath: String,
     title: String,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    loudSoundDefault: Boolean = true
 ) {
     val context = LocalContext.current
     var isBuffering by remember { mutableStateOf(true) }
+    var isLoudSoundOn by remember(loudSoundDefault) { mutableStateOf(loudSoundDefault) }
     var videoViewRef by remember { mutableStateOf<VideoView?>(null) }
+    var loudnessEnhancerRef by remember { mutableStateOf<LoudnessEnhancer?>(null) }
 
     Dialog(
         onDismissRequest = onDismiss,
@@ -155,6 +167,13 @@ fun VideoPlayerDialog(
                                 setOnPreparedListener { mp ->
                                     isBuffering = false
                                     mp.isLooping = true
+                                    runCatching {
+                                        loudnessEnhancerRef?.release()
+                                        val enhancer = LoudnessEnhancer(mp.audioSessionId)
+                                        enhancer.setTargetGain(if (isLoudSoundOn) 650 else 0)
+                                        enhancer.enabled = isLoudSoundOn
+                                        loudnessEnhancerRef = enhancer
+                                    }
                                     start()
                                 }
 
@@ -194,11 +213,43 @@ fun VideoPlayerDialog(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text(
-                        text = "High quality • No Watermark",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = NeonCyan
-                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(
+                                if (isLoudSoundOn) SuccessGreen.copy(alpha = 0.16f) else ObsidianSurfaceVariant
+                            )
+                            .border(
+                                1.dp,
+                                if (isLoudSoundOn) SuccessGreen.copy(alpha = 0.65f) else ObsidianCardBorder,
+                                RoundedCornerShape(999.dp)
+                            )
+                            .clickable {
+                                val next = !isLoudSoundOn
+                                isLoudSoundOn = next
+                                runCatching {
+                                    loudnessEnhancerRef?.setTargetGain(if (next) 650 else 0)
+                                    loudnessEnhancerRef?.enabled = next
+                                }
+                            }
+                            .padding(horizontal = 10.dp, vertical = 6.dp)
+                            .testTag("player_loud_sound_toggle")
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.VolumeUp,
+                            contentDescription = "Toggle Loud Sound",
+                            tint = if (isLoudSoundOn) SuccessGreen else TextSecondary,
+                            modifier = Modifier.size(15.dp)
+                        )
+                        Spacer(modifier = Modifier.width(5.dp))
+                        Text(
+                            text = if (isLoudSoundOn) "Loud Sound ON (+6dB)" else "Loud Sound OFF",
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                            color = if (isLoudSoundOn) SuccessGreen else TextSecondary,
+                            fontSize = 11.sp
+                        )
+                    }
 
                     androidx.compose.material3.TextButton(
                         onClick = { FormatUtils.openDeviceGallery(context, mediaUrlOrPath) }
@@ -216,6 +267,8 @@ fun VideoPlayerDialog(
 
     DisposableEffect(Unit) {
         onDispose {
+            runCatching { loudnessEnhancerRef?.release() }
+            loudnessEnhancerRef = null
             videoViewRef?.stopPlayback()
         }
     }

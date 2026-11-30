@@ -151,7 +151,9 @@ fun DownloaderScreen(
     onCancelBatchDownload: () -> Unit = {},
     onDismissBatchState: () -> Unit = {},
     isBatchFeatureHighlighted: Boolean = false,
-    highlightRemainingLabel: String = "v1.2.0 ENGINE",
+    highlightRemainingLabel: String = "v1.2.1 ENGINE",
+    loudSoundEnabled: Boolean = true,
+    onLoudSoundChange: (Boolean) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val focusManager = LocalFocusManager.current
@@ -630,7 +632,9 @@ fun DownloaderScreen(
                         onDownloadClick = onDownloadClick,
                         onPreviewClick = onPreviewClick,
                         onGenerateAiClick = onGenerateAiClick,
-                        onDownloadPhotoSlide = onDownloadPhotoSlide
+                        onDownloadPhotoSlide = onDownloadPhotoSlide,
+                        loudSoundEnabled = loudSoundEnabled,
+                        onLoudSoundChange = onLoudSoundChange
                     )
                 }
             }
@@ -814,8 +818,8 @@ private fun BatchQueueFeatureCard(
 
                     // Batch quality selector strip
                     val batchOptions = listOf(
-                        DownloadQuality.ULTRA_8K_120FPS to "Max 8K/4K",
-                        DownloadQuality.HDR_ULTRA to "4K Ultra",
+                        DownloadQuality.ULTRA_8K_120FPS to "Max 8K/4K 120",
+                        DownloadQuality.HDR_ULTRA to "4K 120FPS",
                         DownloadQuality.HD_STANDARD to "1080p Master",
                         DownloadQuality.AUDIO_ONLY to "320kbps MP3"
                     )

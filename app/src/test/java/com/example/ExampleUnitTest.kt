@@ -192,4 +192,28 @@ class ExampleUnitTest {
         assertEquals("https://cdn.example.com/1080.mp4", meta.bestVideoUrl)
         assertEquals(listOf(DownloadQuality.HD_STANDARD), meta.availableQualities)
     }
+
+    @Test
+    fun testParseFpsHintExtracts120And60FromMetadataOrGearName() {
+        assertEquals(120, UltraVideoEngine.parseFpsHint(0, "adapt_4k_120fps"))
+        assertEquals(60, UltraVideoEngine.parseFpsHint(60, ""))
+        assertEquals(90, UltraVideoEngine.parseFpsHint(0, "bytevc1_90fps"))
+        assertEquals(120, UltraVideoEngine.parseFpsHint(0, "ultra_hdr_fps120_hevc"))
+        assertEquals(0, UltraVideoEngine.parseFpsHint(0, "normal_stream"))
+    }
+
+    @Test
+    fun testApplySoftPeakLoudnessBoostsQuietSamplesAndPreventsPeakClipping() {
+        val samples = shortArrayOf(1000, -1000, 12000, 32000, -32000)
+        UltraVideoEngine.applySoftPeakLoudness(samples)
+
+        // Quiet/mid samples receive ~1.88x linear boost
+        assertTrue("Expected quiet positive sample to boost cleanly, got ${samples[0]}", samples[0] in 1850..1910)
+        assertTrue("Expected quiet negative sample to boost cleanly, got ${samples[1]}", samples[1] in -1910..-1850)
+
+        // High peaks saturate smoothly inside [-32767, 32767] with sign preserved and no wraparound
+        assertTrue("Expected peak positive sample to remain positive and below 32767, got ${samples[3]}", samples[3] in 28000..32767)
+        assertTrue("Expected peak negative sample to remain negative and above -32767, got ${samples[4]}", samples[4] in -32767..-28000)
+    }
 }
+

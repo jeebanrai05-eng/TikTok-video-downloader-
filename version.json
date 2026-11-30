@@ -1,10 +1,10 @@
 {
-  "versionCode": 15,
-  "versionName": "1.2.0",
-  "releaseTitle": "TikSave v1.2.0 (8K Ultra Video Engine, Genuine Source Detection & Pause/Resume)",
-  "releaseNotes": "• 8K Ultra Video Engine (Genuine Detection): Detects real 8K (4320p), 4K (2160p), 2K (1440p), 1080p, 720p, and Original Master streams—never artificially upscaling or faking 8K\n• Adaptive Parallel Transfers & Controls: Multi-range HTTP chunk acceleration with real Pause, Resume from disk, Automatic Retry, live speed, ETA, and active thread telemetry\n• Lossless MediaMuxer & Storage Optimizer: Merges video+audio preserving original FPS, codec, HDR, and bitrate while removing temp chunks cleanly via MediaStore\n• Device Storage Library Delete: Deleting or clearing Library items removes both history and actual files from Gallery/Device Storage\n• Custom Chromatic Ring Icon & Verified Certificate: Refreshed top-bar TikSave emblem inside the neon ring, signed with CN=TikSave",
-  "apkUrl": "https://github.com/jeebanrai05-eng/TikTok-video-downloader-/releases/download/v1.2.0/TikSave-Release.apk",
+  "versionCode": 16,
+  "versionName": "1.2.1",
+  "releaseTitle": "TikSave v1.2.1 (4K 120FPS Ultra Engine, Original Loud Sound & Studio Download UI)",
+  "releaseNotes": "• Genuine 4K 120FPS Support: Automatically detects, probes, and prioritizes real 4K (2160p) and 120FPS / 60FPS streams alongside 8K HDR without ever upscaling or faking specs\n• Original Loud Sound (+6dB Crystal Boost): Download-time PCM soft-knee amplification (256 kbps AAC) paired with bit-for-bit lossless video muxing + live LoudnessEnhancer toggle in the built-in player\n• Studio Download UI Redesign: Upgraded Download Modal, Active Transfer Card, and Stream Selector with dual-ring progress gauges, 3-column speed/ETA bento telemetry, FPS & Loud Audio pills\n• Adaptive Parallel Transfers & Storage Optimization: Multi-range HTTP chunk acceleration with Pause/Resume/Auto-Retry and automatic temp-chunk cleanup\n• Verified Certificate: Signed with official CN=TikSave upload key for seamless self-updates",
+  "apkUrl": "https://github.com/jeebanrai05-eng/TikTok-video-downloader-/releases/download/v1.2.1/TikSave-Release.apk",
   "minSupportedVersion": "1.0.0",
   "mandatory": false,
-  "publishedAt": "2026-11-29"
+  "publishedAt": "2026-11-30"
 }

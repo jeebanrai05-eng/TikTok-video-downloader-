@@ -27,9 +27,9 @@ class ExampleRobolectricTest {
   }
 
   @Test
-  fun `verify build version is updated to 1_2_0`() {
-    assertEquals("1.2.0", BuildConfig.VERSION_NAME)
-    assertEquals(15, BuildConfig.VERSION_CODE)
+  fun `verify build version is updated to 1_2_1`() {
+    assertEquals("1.2.1", BuildConfig.VERSION_NAME)
+    assertEquals(16, BuildConfig.VERSION_CODE)
   }
 
   @Test
@@ -209,7 +209,7 @@ class ExampleRobolectricTest {
     assertTrue(meta8k!!.hasGenuine8k)
     assertTrue(meta8k.hasHdr)
     assertEquals("https://cdn.example.com/8k_hdr.mp4", meta8k.ultra8kUrl)
-    assertEquals("8K 4320p", meta8k.maxDetectedResolution)
+    assertEquals("8K 4320p • 60FPS", meta8k.maxDetectedResolution)
     assertEquals("AV1", meta8k.sourceCodec)
     assertTrue(meta8k.availableQualities.contains(DownloadQuality.ULTRA_8K_120FPS))
   }
@@ -222,4 +222,62 @@ class ExampleRobolectricTest {
     assertEquals("audio/mpeg", FormatUtils.detectMimeType("/storage/emulated/0/Music/TikSave/sound.mp3"))
     assertEquals("video/mp4", FormatUtils.detectMimeType("/storage/emulated/0/Movies/TikSave/clip.mp4"))
   }
+
+  @Test
+  fun `parseUniversalDataFromHtml prioritizes genuine 4K 120FPS above 4K 60FPS and 1080p`() {
+    val html4k120 = """
+      <html><body>
+      <script id="__UNIVERSAL_DATA_FOR_REHYDRATION__" type="application/json">
+      {
+        "__DEFAULT_SCOPE__": {
+          "webapp.video-detail": {
+            "itemInfo": {
+              "itemStruct": {
+                "id": "4120",
+                "desc": "Genuine 4K 120FPS Master",
+                "author": { "uniqueId": "cinema_4k", "nickname": "Cinema 4K" },
+                "video": {
+                  "duration": 25,
+                  "bitrateInfo": [
+                    {
+                      "Bitrate": 3500000,
+                      "FPS": 60,
+                      "CodecType": "h264",
+                      "PlayAddr": { "Width": 1080, "Height": 1920, "DataSize": "12000000", "UrlList": ["https://cdn.example.com/1080_60.mp4"] }
+                    },
+                    {
+                      "Bitrate": 16000000,
+                      "FPS": 60,
+                      "CodecType": "bytevc1",
+                      "PlayAddr": { "Width": 2160, "Height": 3840, "DataSize": "48000000", "UrlList": ["https://cdn.example.com/4k_60.mp4"] }
+                    },
+                    {
+                      "Bitrate": 24000000,
+                      "FPS": 120,
+                      "HDRType": 1,
+                      "CodecType": "bytevc1",
+                      "PlayAddr": { "Width": 2160, "Height": 3840, "DataSize": "72000000", "UrlList": ["https://cdn.example.com/4k_120.mp4"] }
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+      </script>
+      </body></html>
+    """.trimIndent()
+
+    val meta = DownloadRepository.parseUniversalDataFromHtml(html4k120, "https://www.tiktok.com/@cinema_4k/video/4120")
+    assertNotNull(meta)
+    assertTrue(meta!!.hasGenuine4k)
+    assertFalse(meta.hasGenuine8k)
+    assertEquals(120, meta.sourceFps)
+    assertEquals(DownloadQuality.HDR_ULTRA, meta.bestStreamOption?.quality)
+    assertEquals("4K 2160p • 120FPS", meta.maxDetectedResolution)
+    assertEquals("https://cdn.example.com/4k_120.mp4", meta.ultraHdrUrl)
+    assertEquals("https://cdn.example.com/4k_120.mp4", meta.bestVideoUrl)
+  }
 }
+

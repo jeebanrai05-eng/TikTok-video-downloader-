@@ -177,6 +177,7 @@ fun TikSaveApp(viewModel: MainViewModel) {
     val turboSpeedEnabled by viewModel.turboSpeedEnabled.collectAsStateWithLifecycle()
     val autoClipboardEnabled by viewModel.autoClipboardEnabled.collectAsStateWithLifecycle()
     val wifiOnlyEnabled by viewModel.wifiOnlyEnabled.collectAsStateWithLifecycle()
+    val loudSoundEnabled by viewModel.loudSoundEnabled.collectAsStateWithLifecycle()
 
     val batchInputText by viewModel.batchInputText.collectAsStateWithLifecycle()
     val batchSelectedQuality by viewModel.batchSelectedQuality.collectAsStateWithLifecycle()
@@ -326,7 +327,7 @@ fun TikSaveApp(viewModel: MainViewModel) {
                 },
                 actions = {
                     androidx.compose.material3.IconButton(
-                        onClick = { viewModel.showToast("TikSave v${BuildConfig.VERSION_NAME} • Batch Saver Spotlight Active ⭐") },
+                        onClick = { viewModel.showToast("TikSave v${BuildConfig.VERSION_NAME} • 4K 120FPS & Loud Audio Engine ⭐") },
                         modifier = Modifier.testTag("btn_pro_crown")
                     ) {
                         Box(
@@ -528,7 +529,9 @@ fun TikSaveApp(viewModel: MainViewModel) {
                     onCancelBatchDownload = viewModel::cancelBatchDownload,
                     onDismissBatchState = viewModel::dismissBatchState,
                     isBatchFeatureHighlighted = isBatchFeatureHighlighted,
-                    highlightRemainingLabel = highlightRemainingLabel
+                    highlightRemainingLabel = highlightRemainingLabel,
+                    loudSoundEnabled = loudSoundEnabled,
+                    onLoudSoundChange = viewModel::setLoudSoundEnabled
                 )
 
                 AppTab.AI_STUDIO -> AiStudioScreen(
@@ -562,6 +565,8 @@ fun TikSaveApp(viewModel: MainViewModel) {
                     onAutoClipboardChange = viewModel::setAutoClipboardEnabled,
                     wifiOnlyEnabled = wifiOnlyEnabled,
                     onWifiOnlyChange = viewModel::setWifiOnlyEnabled,
+                    loudSoundEnabled = loudSoundEnabled,
+                    onLoudSoundChange = viewModel::setLoudSoundEnabled,
                     onClearCache = viewModel::clearCache,
                     onCheckForUpdates = { viewModel.checkForAppUpdates(silent = false) },
                     isCheckingForUpdates = isCheckingForUpdates
@@ -587,7 +592,8 @@ fun TikSaveApp(viewModel: MainViewModel) {
         VideoPlayerDialog(
             mediaUrlOrPath = mediaPath,
             title = title,
-            onDismiss = viewModel::dismissPreview
+            onDismiss = viewModel::dismissPreview,
+            loudSoundDefault = loudSoundEnabled
         )
     }
 

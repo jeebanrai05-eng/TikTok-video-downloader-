@@ -150,6 +150,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val _wifiOnlyEnabled = MutableStateFlow(prefs.getBoolean("wifi_only", false))
     val wifiOnlyEnabled: StateFlow<Boolean> = _wifiOnlyEnabled.asStateFlow()
 
+    private val _loudSoundEnabled = MutableStateFlow(prefs.getBoolean("loud_sound_boost", true))
+    val loudSoundEnabled: StateFlow<Boolean> = _loudSoundEnabled.asStateFlow()
+
     private val _toastEvents = MutableSharedFlow<String>()
     val toastEvents: SharedFlow<String> = _toastEvents.asSharedFlow()
 
@@ -208,7 +211,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private fun initFeatureHighlightWindow() {
-        val key = "v119_batch_highlight_start_ms"
+        val key = "v121_4k120_spotlight_start_ms"
         val now = System.currentTimeMillis()
         var firstSeen = prefs.getLong(key, 0L)
         if (firstSeen == 0L) {
@@ -223,7 +226,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             _highlightRemainingLabel.value = "NEW ✨ • ${hoursLeft}H SPOTLIGHT"
         } else {
             _isBatchFeatureHighlighted.value = false
-            _highlightRemainingLabel.value = "v1.2.0 ENGINE"
+            _highlightRemainingLabel.value = "v1.2.1 ENGINE"
         }
     }
 
@@ -255,6 +258,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun setWifiOnlyEnabled(enabled: Boolean) {
         _wifiOnlyEnabled.value = enabled
         prefs.edit().putBoolean("wifi_only", enabled).apply()
+    }
+
+    fun setLoudSoundEnabled(enabled: Boolean) {
+        _loudSoundEnabled.value = enabled
+        prefs.edit().putBoolean("loud_sound_boost", enabled).apply()
     }
 
     fun onUrlChange(newUrl: String) {
@@ -441,6 +449,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             DownloadQuality.COVER_IMAGE, DownloadQuality.PHOTO_SLIDE_ULTRA -> 2_500_000L
         }
 
+        val resolvedFps = resolvedOpt?.fps?.takeIf { it > 0 } ?: metadata.sourceFps
+        val resolvedCodec = resolvedOpt?.codec?.ifBlank { metadata.sourceCodec } ?: metadata.sourceCodec
+
         _activeDownload.value = ActiveDownload(
             videoId = metadata.id,
             title = metadata.title,
@@ -452,8 +463,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             etaSeconds = 0,
             status = DownloadStatus.CONNECTING,
             activeConnections = if (_turboSpeedEnabled.value) _deviceCapabilities.value.recommendedParallelConnections else 1,
-            statusMessage = "Initializing 8K Ultra Engine...",
-            qualitySpecLabel = specLabel
+            statusMessage = "Initializing 4K 120FPS & Audio Engine...",
+            qualitySpecLabel = specLabel,
+            fps = resolvedFps,
+            codecLabel = resolvedCodec,
+            loudSoundApplied = _loudSoundEnabled.value || quality == DownloadQuality.AUDIO_HIGH_SOUND
         )
         _isDownloadModalVisible.value = true
 
@@ -469,6 +483,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val isAudio = task.quality == DownloadQuality.AUDIO_ONLY ||
             task.quality == DownloadQuality.AUDIO_HIGH_SOUND ||
             task.quality == DownloadQuality.AUDIO_VFX_SOUND
+        val useLoudBoost = _loudSoundEnabled.value || task.quality == DownloadQuality.AUDIO_HIGH_SOUND
 
         currentDownloadJob = viewModelScope.launch {
             try {
@@ -478,6 +493,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     quality = task.quality,
                     separateAudioUrl = task.separateAudioUrl,
                     enableParallel = _turboSpeedEnabled.value,
+                    loudSoundBoost = useLoudBoost,
                     controlHandle = handle
                 ) { status, prog, downloaded, total, speed, eta, connections, retries, msg ->
                     _activeDownload.value = _activeDownload.value?.copy(
@@ -1051,7 +1067,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                                 url = downloadUrl,
                                 targetFilename = filename,
                                 quality = effectiveQuality,
-                                enableParallel = _turboSpeedEnabled.value
+                                enableParallel = _turboSpeedEnabled.value,
+                                loudSoundBoost = _loudSoundEnabled.value
                             ) { _, _, _, _, _, _, _, _, _ -> }
 
                             if (dlRes.isSuccess) {

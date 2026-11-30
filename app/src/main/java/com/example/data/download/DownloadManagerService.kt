@@ -89,6 +89,7 @@ class DownloadManagerService(private val context: Context) {
         quality: DownloadQuality,
         separateAudioUrl: String = "",
         enableParallel: Boolean = true,
+        loudSoundBoost: Boolean = true,
         controlHandle: DownloadControlHandle = DownloadControlHandle(),
         onProgress: (
             status: DownloadStatus,
@@ -105,9 +106,11 @@ class DownloadManagerService(private val context: Context) {
         val resumeKey = sha256Short("$url|$targetFilename")
         val resumeDir = File(context.filesDir, "dl_resume/$resumeKey").apply { mkdirs() }
         val metaFile = File(resumeDir, "transfer.meta")
-        val assembledTempFile = File(context.cacheDir, "dl_${System.currentTimeMillis()}_$targetFilename")
-        val audioTempFile = File(context.cacheDir, "dl_audio_${System.currentTimeMillis()}.m4a")
-        val muxOutputFile = File(context.cacheDir, "mux_${System.currentTimeMillis()}_$targetFilename")
+        val ts = System.currentTimeMillis()
+        val assembledTempFile = File(context.cacheDir, "dl_${ts}_$targetFilename")
+        val audioTempFile = File(context.cacheDir, "dl_audio_${ts}.m4a")
+        val boostedAudioTempFile = File(context.cacheDir, "dl_boost_${ts}.m4a")
+        val muxOutputFile = File(context.cacheDir, "mux_${ts}_$targetFilename")
 
         try {
             val isImage = quality == DownloadQuality.COVER_IMAGE ||
@@ -263,12 +266,69 @@ class DownloadManagerService(private val context: Context) {
                 return@withContext Result.failure(Exception("Downloaded stream was empty. Please re-fetch the link."))
             }
 
-            // Separate video + audio stream merging via MediaExtractor + MediaMuxer when needed
+            // Separate video + audio stream merging + Original Loud Sound DSP while preserving 4K/120FPS video losslessly
             var finalReadyFile = assembledTempFile
-            val needsAudioMux = !isAudio && !isImage && separateAudioUrl.isNotBlank() &&
+            val needsSeparateAudio = !isAudio && !isImage && separateAudioUrl.isNotBlank() &&
                 !UltraVideoEngine.hasAudioTrack(assembledTempFile)
+            val shouldBoostVideoAudio = !isAudio && !isImage && loudSoundBoost
+            val shouldBoostAudioOnly = isAudio && (loudSoundBoost || quality == DownloadQuality.AUDIO_HIGH_SOUND)
 
-            if (needsAudioMux) {
+            if (needsSeparateAudio || shouldBoostVideoAudio) {
+                onProgress(
+                    DownloadStatus.MERGING,
+                    0.93f,
+                    rawSize,
+                    rawSize,
+                    0L,
+                    0,
+                    1,
+                    attempt,
+                    if (shouldBoostVideoAudio) {
+                        "Enhancing Original Loud Sound (+5.5dB) & preserving video FPS..."
+                    } else {
+                        "Merging original audio track (Lossless MediaMuxer)..."
+                    }
+                )
+
+                var sepAudioFile: File? = null
+                if (needsSeparateAudio) {
+                    val audioFetched = runCatching {
+                        downloadDirectToFile(separateAudioUrl, audioTempFile, controlHandle)
+                    }.isSuccess
+                    if (audioFetched && audioTempFile.exists() && audioTempFile.length() > 0L) {
+                        sepAudioFile = audioTempFile
+                    }
+                }
+
+                val muxResult = UltraVideoEngine.enhanceAudioAndMux(
+                    videoFile = assembledTempFile,
+                    separateAudioFile = sepAudioFile,
+                    outputFile = muxOutputFile,
+                    loudSoundBoost = shouldBoostVideoAudio,
+                    linearGain = 1.88f,
+                    tempBoostedAudioFile = boostedAudioTempFile
+                ) { muxFrac ->
+                    val label = if (shouldBoostVideoAudio) {
+                        "Boosting Original Loud Sound & lossless muxing (${(muxFrac * 100).toInt()}%)..."
+                    } else {
+                        "Lossless MediaMuxer preserving FPS & codec (${(muxFrac * 100).toInt()}%)..."
+                    }
+                    onProgress(
+                        DownloadStatus.MERGING,
+                        (0.93f + muxFrac * 0.06f).coerceIn(0.93f, 0.99f),
+                        rawSize,
+                        rawSize,
+                        0L,
+                        0,
+                        1,
+                        attempt,
+                        label
+                    )
+                }
+                if (muxResult.isSuccess && muxOutputFile.exists() && muxOutputFile.length() > 0L) {
+                    finalReadyFile = muxOutputFile
+                }
+            } else if (shouldBoostAudioOnly) {
                 onProgress(
                     DownloadStatus.MERGING,
                     0.94f,
@@ -278,34 +338,37 @@ class DownloadManagerService(private val context: Context) {
                     0,
                     1,
                     attempt,
-                    "Merging original audio track (Lossless MediaMuxer)..."
+                    "Applying Peak-Safe Original Loud Sound boost..."
                 )
-                val audioFetched = runCatching {
-                    downloadDirectToFile(separateAudioUrl, audioTempFile, controlHandle)
-                }.isSuccess
-
-                if (audioFetched && audioTempFile.exists() && audioTempFile.length() > 0L) {
-                    val mergeResult = UltraVideoEngine.mergeVideoAndAudio(
-                        videoFile = assembledTempFile,
-                        audioFile = audioTempFile,
-                        outputFile = muxOutputFile
-                    ) { muxFrac ->
-                        onProgress(
-                            DownloadStatus.MERGING,
-                            (0.94f + muxFrac * 0.05f).coerceIn(0.94f, 0.99f),
-                            rawSize,
-                            rawSize,
-                            0L,
-                            0,
-                            1,
-                            attempt,
-                            "Lossless MediaMuxer preserving FPS & codec (${(muxFrac * 100).toInt()}%)..."
-                        )
-                    }
-                    if (mergeResult.isSuccess && muxOutputFile.exists() && muxOutputFile.length() > 0L) {
-                        finalReadyFile = muxOutputFile
-                    }
+                val gain = if (quality == DownloadQuality.AUDIO_HIGH_SOUND) 2.0f else 1.88f
+                val boostOnly = UltraVideoEngine.transcodeBoostedAudioToM4a(
+                    sourceAudioFile = assembledTempFile,
+                    outputM4aFile = boostedAudioTempFile,
+                    linearGain = gain
+                ) { frac ->
+                    onProgress(
+                        DownloadStatus.MERGING,
+                        (0.94f + frac * 0.05f).coerceIn(0.94f, 0.99f),
+                        rawSize,
+                        rawSize,
+                        0L,
+                        0,
+                        1,
+                        attempt,
+                        "Boosting Original Loud Sound (${(frac * 100).toInt()}%)..."
+                    )
                 }
+                if (boostOnly.isSuccess && boostedAudioTempFile.exists() && boostedAudioTempFile.length() > 0L) {
+                    finalReadyFile = boostedAudioTempFile
+                }
+            }
+
+            val isBoostedAudioContainer = isAudio && finalReadyFile == boostedAudioTempFile
+            val actualMimeType = if (isBoostedAudioContainer) "audio/mp4" else mimeType
+            val actualFilename = if (isBoostedAudioContainer && targetFilename.endsWith(".mp3", ignoreCase = true)) {
+                targetFilename.dropLast(4) + ".m4a"
+            } else {
+                targetFilename
             }
 
             val finalBytes = finalReadyFile.length()
@@ -315,8 +378,8 @@ class DownloadManagerService(private val context: Context) {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 // Storage Optimization: Save ONCE directly into MediaStore without keeping a duplicate private file copy
                 val values = ContentValues().apply {
-                    put(MediaStore.MediaColumns.DISPLAY_NAME, targetFilename)
-                    put(MediaStore.MediaColumns.MIME_TYPE, mimeType)
+                    put(MediaStore.MediaColumns.DISPLAY_NAME, actualFilename)
+                    put(MediaStore.MediaColumns.MIME_TYPE, actualMimeType)
                     put(MediaStore.MediaColumns.RELATIVE_PATH, relativeFolder)
                     put(MediaStore.MediaColumns.IS_PENDING, 1)
                 }
@@ -342,7 +405,7 @@ class DownloadManagerService(private val context: Context) {
                 } else {
                     // Fallback only if MediaStore insert fails
                     val fallbackDir = File(context.getExternalFilesDir(null), relativeFolder).apply { mkdirs() }
-                    val fallbackFile = File(fallbackDir, targetFilename)
+                    val fallbackFile = File(fallbackDir, actualFilename)
                     finalReadyFile.copyTo(fallbackFile, overwrite = true)
                     savedFile = fallbackFile
                 }
@@ -355,14 +418,14 @@ class DownloadManagerService(private val context: Context) {
                 val publicDir = File(Environment.getExternalStoragePublicDirectory(publicType), "TikSave").apply {
                     mkdirs()
                 }
-                val publicFile = File(publicDir, targetFilename)
+                val publicFile = File(publicDir, actualFilename)
                 finalReadyFile.copyTo(publicFile, overwrite = true)
                 savedFile = publicFile
 
                 MediaScannerConnection.scanFile(
                     context,
                     arrayOf(publicFile.absolutePath),
-                    arrayOf(mimeType)
+                    arrayOf(actualMimeType)
                 ) { _, uri -> mediaUri = uri }
 
                 @Suppress("DEPRECATION")
@@ -376,6 +439,7 @@ class DownloadManagerService(private val context: Context) {
             cleanupResumeDir(resumeDir)
             if (assembledTempFile.exists()) assembledTempFile.delete()
             if (audioTempFile.exists()) audioTempFile.delete()
+            if (boostedAudioTempFile.exists()) boostedAudioTempFile.delete()
             if (muxOutputFile.exists()) muxOutputFile.delete()
 
             val finalPathOrUri = savedFile?.absolutePath ?: mediaUri?.toString().orEmpty()
@@ -409,6 +473,7 @@ class DownloadManagerService(private val context: Context) {
         } catch (p: DownloadPausedException) {
             if (assembledTempFile.exists()) assembledTempFile.delete()
             if (audioTempFile.exists()) audioTempFile.delete()
+            if (boostedAudioTempFile.exists()) boostedAudioTempFile.delete()
             if (muxOutputFile.exists()) muxOutputFile.delete()
             Result.failure(p)
         } catch (c: CancellationException) {
@@ -418,12 +483,14 @@ class DownloadManagerService(private val context: Context) {
                 cleanupResumeDir(resumeDir)
                 if (assembledTempFile.exists()) assembledTempFile.delete()
                 if (audioTempFile.exists()) audioTempFile.delete()
+                if (boostedAudioTempFile.exists()) boostedAudioTempFile.delete()
                 if (muxOutputFile.exists()) muxOutputFile.delete()
                 Result.failure(c)
             }
         } catch (e: Exception) {
             if (assembledTempFile.exists()) assembledTempFile.delete()
             if (audioTempFile.exists()) audioTempFile.delete()
+            if (boostedAudioTempFile.exists()) boostedAudioTempFile.delete()
             if (muxOutputFile.exists()) muxOutputFile.delete()
             Result.failure(e)
         }

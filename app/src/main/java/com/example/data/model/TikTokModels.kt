@@ -48,14 +48,14 @@ data class TikWmMusicInfo(
 )
 
 enum class DownloadQuality(val label: String, val badge: String, val description: String) {
-    ULTRA_8K_120FPS("8K Ultra HD (4320p)", "8K 4320p", "Genuine source 8K stream preserving original FPS & bitrate"),
-    HDR_ULTRA("4K Ultra HD (2160p)", "4K 2160p", "Genuine 4K / HDR+ source stream without watermark"),
-    QHD_2K("2K QHD (1440p)", "2K 1440p", "High-density 1440p source stream preserving FPS"),
+    ULTRA_8K_120FPS("8K 120FPS Ultra (4320p)", "8K 4320p", "Genuine source 8K stream preserving original FPS & bitrate"),
+    HDR_ULTRA("4K 120FPS Ultra (2160p)", "4K 120FPS", "Genuine 4K / up to 120FPS & HDR+ source stream without watermark"),
+    QHD_2K("2K 120FPS QHD (1440p)", "2K 1440p", "High-density 1440p source stream preserving smooth FPS"),
     HD_STANDARD("1080p Full HD", "1080p FHD", "Clean watermark-free Full HD source stream"),
     NORMAL_720P("720p HD", "720p HD", "Balanced HD quality & fast CDN download"),
     LOW_480P("480p Compact", "480p SD", "Lightweight file size for quick sharing"),
     AUDIO_ONLY("Original Sound", "320 kbps MP3", "Extract clean original TikTok soundtrack"),
-    AUDIO_HIGH_SOUND("High Sound Boost", "Boosted MP3", "Enhanced dynamic range & bass clarity"),
+    AUDIO_HIGH_SOUND("Original Loud Sound", "Loud +6dB", "Peak-safe boosted original sound without clipping"),
     AUDIO_VFX_SOUND("VFX & Dialogue", "Clean Vocal", "Voiceover and sound-effect ready soundtrack"),
     COVER_IMAGE("HD Cover", "JPG Poster", "Save original full-resolution TikTok cover poster"),
     PHOTO_SLIDE_ULTRA("Photo Slide Ultra", "HD / Original Photo", "Download TikTok photo carousel in full original resolution")
@@ -206,7 +206,10 @@ data class ActiveDownload(
     val activeConnections: Int = 1,
     val retryCount: Int = 0,
     val statusMessage: String = "Connecting to CDN...",
-    val qualitySpecLabel: String = ""
+    val qualitySpecLabel: String = "",
+    val fps: Int = 0,
+    val codecLabel: String = "",
+    val loudSoundApplied: Boolean = true
 ) {
     val isPaused: Boolean get() = status == DownloadStatus.PAUSED
     val isFailed: Boolean get() = status == DownloadStatus.FAILED || !errorMessage.isNullOrBlank()

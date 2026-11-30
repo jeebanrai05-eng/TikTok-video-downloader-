@@ -25,6 +25,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.GraphicEq
@@ -198,7 +199,7 @@ fun HeroSpeedBanner(
                             .padding(horizontal = 5.dp, vertical = 1.dp)
                     ) {
                         Text(
-                            text = "8K",
+                            text = "4K 120",
                             style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Black),
                             color = Color(0xFF040914),
                             fontSize = 9.sp
@@ -206,7 +207,7 @@ fun HeroSpeedBanner(
                     }
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(
-                        text = "ULTRA VIDEO ENGINE",
+                        text = "8K ULTRA VIDEO ENGINE",
                         style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold),
                         color = HdrGold,
                         letterSpacing = 0.6.sp,
@@ -264,7 +265,7 @@ fun HeroSpeedBanner(
                     )
                     Spacer(modifier = Modifier.height(3.dp))
                     Text(
-                        text = "Genuine 8K • 4K • 2K • 1080p60 HDR + Lossless Muxer",
+                        text = "Genuine 4K 120FPS • 8K • HDR + Loud Sound Muxer",
                         style = MaterialTheme.typography.labelSmall,
                         color = TextSecondary
                     )
@@ -302,14 +303,14 @@ fun HeroSpeedBanner(
                     }
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         Text(
-                            text = "8K",
-                            fontSize = 13.sp,
+                            text = "120",
+                            fontSize = 12.sp,
                             fontWeight = FontWeight.Black,
                             color = Color.White,
-                            lineHeight = 13.sp
+                            lineHeight = 12.sp
                         )
                         Text(
-                            text = "CORE",
+                            text = "FPS+",
                             fontSize = 7.sp,
                             fontWeight = FontWeight.Bold,
                             color = NeonCyan,
@@ -328,6 +329,11 @@ fun HeroSpeedBanner(
                     .horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
+                EngineTelemetryChip(
+                    icon = Icons.AutoMirrored.Filled.VolumeUp,
+                    text = "Original Loud +6dB",
+                    tint = SuccessGreen
+                )
                 EngineTelemetryChip(
                     icon = Icons.Default.Memory,
                     text = deviceCapabilities.maxCodecSummary,
@@ -367,12 +373,12 @@ fun HeroSpeedBanner(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Default.CheckCircle, contentDescription = null, tint = NeonCyan, modifier = Modifier.size(14.dp))
                     Spacer(modifier = Modifier.width(5.dp))
-                    Text("True Source Specs", style = MaterialTheme.typography.bodySmall, color = Color.White.copy(alpha = 0.92f), fontWeight = FontWeight.Medium)
+                    Text("True 4K 120FPS", style = MaterialTheme.typography.bodySmall, color = Color.White.copy(alpha = 0.92f), fontWeight = FontWeight.Medium)
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Default.CheckCircle, contentDescription = null, tint = HdrGold, modifier = Modifier.size(14.dp))
                     Spacer(modifier = Modifier.width(5.dp))
-                    Text("Pause/Resume", style = MaterialTheme.typography.bodySmall, color = Color.White.copy(alpha = 0.92f), fontWeight = FontWeight.Medium)
+                    Text("Loud Audio", style = MaterialTheme.typography.bodySmall, color = Color.White.copy(alpha = 0.92f), fontWeight = FontWeight.Medium)
                 }
             }
         }

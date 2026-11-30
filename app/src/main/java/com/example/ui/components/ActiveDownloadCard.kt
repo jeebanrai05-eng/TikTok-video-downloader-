@@ -7,21 +7,28 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.VolumeUp
+import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.Cancel
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Folder
@@ -35,7 +42,6 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
@@ -45,6 +51,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -54,11 +61,17 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.model.ActiveDownload
 import com.example.data.model.DownloadStatus
+import com.example.ui.theme.ElectricBlue
 import com.example.ui.theme.ErrorRed
 import com.example.ui.theme.HdrGold
 import com.example.ui.theme.NeonCyan
+import com.example.ui.theme.NeonMagenta
+import com.example.ui.theme.ObsidianCardBorder
 import com.example.ui.theme.ObsidianSurface
+import com.example.ui.theme.ObsidianSurfaceVariant
 import com.example.ui.theme.SuccessGreen
+import com.example.ui.theme.TextSecondary
+import com.example.ui.theme.UltraPurple
 import com.example.ui.util.FormatUtils
 
 @Composable
@@ -74,44 +87,59 @@ fun ActiveDownloadCard(
 ) {
     val context = LocalContext.current
     val animatedProgress by animateFloatAsState(
-        targetValue = download.progress,
-        animationSpec = tween(durationMillis = 250, easing = FastOutSlowInEasing),
+        targetValue = download.progress.coerceIn(0f, 1f),
+        animationSpec = tween(durationMillis = 240, easing = FastOutSlowInEasing),
         label = "DownloadProgress"
     )
 
     val infiniteTransition = rememberInfiniteTransition(label = "pulse")
     val pulseAlpha by infiniteTransition.animateFloat(
-        initialValue = 0.35f,
-        targetValue = 0.90f,
+        initialValue = 0.42f,
+        targetValue = 0.94f,
         animationSpec = infiniteRepeatable(
-            animation = tween(800, easing = FastOutSlowInEasing),
+            animation = tween(900, easing = FastOutSlowInEasing),
             repeatMode = RepeatMode.Reverse
         ),
         label = "borderPulse"
     )
 
-    val borderColor = when {
-        download.isCompleted -> SuccessGreen.copy(alpha = 0.85f)
-        download.isFailed -> ErrorRed.copy(alpha = 0.85f)
-        download.isPaused -> HdrGold.copy(alpha = 0.75f)
-        else -> NeonCyan.copy(alpha = pulseAlpha)
+    val accentColor = when {
+        download.isCompleted -> SuccessGreen
+        download.isFailed -> ErrorRed
+        download.isPaused -> HdrGold
+        download.status == DownloadStatus.MERGING -> UltraPurple
+        else -> NeonCyan
+    }
+
+    val borderBrush = when {
+        download.isCompleted -> Brush.horizontalGradient(listOf(SuccessGreen, NeonCyan))
+        download.isFailed -> Brush.horizontalGradient(listOf(ErrorRed, NeonMagenta))
+        download.isPaused -> Brush.horizontalGradient(listOf(HdrGold, NeonMagenta))
+        else -> Brush.horizontalGradient(
+            listOf(NeonCyan.copy(alpha = pulseAlpha), ElectricBlue, NeonMagenta.copy(alpha = pulseAlpha))
+        )
     }
 
     Surface(
         modifier = modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(22.dp))
-            .border(1.5.dp, borderColor, RoundedCornerShape(22.dp))
+            .border(1.4.dp, borderBrush, RoundedCornerShape(22.dp))
             .testTag("active_download_card"),
         color = ObsidianSurface,
-        tonalElevation = 8.dp
+        tonalElevation = 10.dp
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .background(
+                    Brush.verticalGradient(
+                        listOf(Color(0xFF0A1428), ObsidianSurface)
+                    )
+                )
                 .padding(16.dp)
         ) {
-            // Header Row
+            // Top Header & Controls
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -120,16 +148,9 @@ fun ActiveDownloadCard(
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
                     Box(
                         modifier = Modifier
-                            .size(38.dp)
-                            .background(
-                                when {
-                                    download.isCompleted -> SuccessGreen.copy(alpha = 0.15f)
-                                    download.isFailed -> ErrorRed.copy(alpha = 0.15f)
-                                    download.isPaused -> HdrGold.copy(alpha = 0.15f)
-                                    else -> NeonCyan.copy(alpha = 0.15f)
-                                },
-                                CircleShape
-                            ),
+                            .size(40.dp)
+                            .background(accentColor.copy(alpha = 0.14f), CircleShape)
+                            .border(1.dp, accentColor.copy(alpha = 0.55f), CircleShape),
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
@@ -140,37 +161,29 @@ fun ActiveDownloadCard(
                                 else -> Icons.Default.Speed
                             },
                             contentDescription = null,
-                            tint = when {
-                                download.isCompleted -> SuccessGreen
-                                download.isFailed -> ErrorRed
-                                download.isPaused -> HdrGold
-                                else -> NeonCyan
-                            },
-                            modifier = Modifier.size(22.dp)
+                            tint = accentColor,
+                            modifier = Modifier.size(20.dp)
                         )
                     }
                     Spacer(modifier = Modifier.width(10.dp))
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = when {
-                                download.isCompleted -> "Saved to Device Storage!"
-                                download.isFailed -> "Download Failed"
+                                download.isCompleted -> "Saved in Original Quality"
+                                download.isFailed -> "Transfer Interrupted"
                                 download.isPaused -> "Paused (${(animatedProgress * 100).toInt()}%)"
-                                download.status == DownloadStatus.MERGING -> "Merging Audio + Video..."
-                                else -> "Ultra Engine (${download.activeConnections}x Parallel)"
+                                download.status == DownloadStatus.MERGING -> "Boosting Audio & Muxing..."
+                                else -> "Ultra Turbo Transfer (${download.activeConnections}x)"
                             },
                             style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold),
-                            color = when {
-                                download.isCompleted -> SuccessGreen
-                                download.isFailed -> ErrorRed
-                                download.isPaused -> HdrGold
-                                else -> Color.White
-                            }
+                            color = if (download.isCompleted) SuccessGreen else Color.White,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                         Text(
-                            text = "${download.quality.badge} • ${download.title}",
+                            text = download.title,
                             style = MaterialTheme.typography.bodySmall,
-                            color = Color.White.copy(alpha = 0.72f),
+                            color = TextSecondary,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -210,7 +223,7 @@ fun ActiveDownloadCard(
                             Icon(
                                 imageVector = Icons.Default.Cancel,
                                 contentDescription = "Cancel Download",
-                                tint = Color.White.copy(alpha = 0.7f)
+                                tint = Color.White.copy(alpha = 0.72f)
                             )
                         }
                     } else {
@@ -221,29 +234,60 @@ fun ActiveDownloadCard(
                             Icon(
                                 imageVector = Icons.Default.Cancel,
                                 contentDescription = "Dismiss",
-                                tint = Color.White.copy(alpha = 0.7f)
+                                tint = Color.White.copy(alpha = 0.72f)
                             )
                         }
                     }
                 }
             }
 
-            Spacer(modifier = Modifier.height(12.dp))
+            Spacer(modifier = Modifier.height(10.dp))
 
-            LinearProgressIndicator(
-                progress = { animatedProgress },
+            // Spec Telemetry Chips
+            Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(8.dp)
-                    .clip(RoundedCornerShape(4.dp)),
-                color = when {
-                    download.isCompleted -> SuccessGreen
-                    download.isFailed -> ErrorRed
-                    download.isPaused -> HdrGold
-                    else -> NeonCyan
-                },
-                trackColor = Color(0xFF202434),
-            )
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                MiniCardBadge(text = download.quality.badge, tint = NeonCyan)
+                if (download.fps >= 60) {
+                    MiniCardBadge(text = "${download.fps}FPS", tint = HdrGold)
+                }
+                if (download.loudSoundApplied) {
+                    MiniCardBadge(text = "LOUD +6dB", tint = SuccessGreen, icon = Icons.AutoMirrored.Filled.VolumeUp)
+                }
+                if (!download.isCompleted && download.activeConnections > 1) {
+                    MiniCardBadge(text = "${download.activeConnections}x CDN", tint = UltraPurple, icon = Icons.Default.Bolt)
+                }
+            }
+
+            Spacer(modifier = Modifier.height(12.dp))
+
+            // Gradient Progress Track
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(9.dp)
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(Color(0xFF19223A))
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth(animatedProgress.coerceAtLeast(if (download.isCompleted) 1f else 0.02f))
+                        .fillMaxHeight()
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(
+                            Brush.horizontalGradient(
+                                if (download.isCompleted) {
+                                    listOf(SuccessGreen, NeonCyan)
+                                } else {
+                                    listOf(NeonCyan, ElectricBlue, NeonMagenta)
+                                }
+                            )
+                        )
+                )
+            }
 
             Spacer(modifier = Modifier.height(10.dp))
 
@@ -254,8 +298,8 @@ fun ActiveDownloadCard(
             ) {
                 Text(
                     text = "${(animatedProgress * 100).toInt()}%",
-                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.ExtraBold),
-                    color = if (download.isCompleted) SuccessGreen else NeonCyan
+                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Black),
+                    color = accentColor
                 )
 
                 if (!download.isCompleted && !download.isPaused && download.speedBytesPerSec > 0) {
@@ -274,7 +318,7 @@ fun ActiveDownloadCard(
                 Text(
                     text = transferredText,
                     style = MaterialTheme.typography.labelSmall,
-                    color = Color.White.copy(alpha = 0.75f)
+                    color = TextSecondary
                 )
             }
 
@@ -286,7 +330,8 @@ fun ActiveDownloadCard(
                     modifier = Modifier
                         .fillMaxWidth()
                         .background(SuccessGreen.copy(alpha = 0.12f), RoundedCornerShape(10.dp))
-                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                        .border(1.dp, SuccessGreen.copy(alpha = 0.35f), RoundedCornerShape(10.dp))
+                        .padding(horizontal = 10.dp, vertical = 7.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Icon(
@@ -300,7 +345,9 @@ fun ActiveDownloadCard(
                         text = download.statusMessage.ifBlank { "Saved directly to Device Gallery" },
                         style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
                         color = SuccessGreen,
-                        fontSize = 11.sp
+                        fontSize = 11.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
 
@@ -316,32 +363,36 @@ fun ActiveDownloadCard(
                         },
                         modifier = Modifier
                             .weight(1.2f)
+                            .height(48.dp)
                             .testTag("open_in_gallery_button"),
                         colors = ButtonDefaults.buttonColors(
                             containerColor = SuccessGreen,
-                            contentColor = Color.Black
+                            contentColor = Color(0xFF03140D)
                         ),
-                        shape = RoundedCornerShape(12.dp)
+                        shape = RoundedCornerShape(12.dp),
+                        contentPadding = PaddingValues(horizontal = 8.dp)
                     ) {
-                        Icon(Icons.Default.PermMedia, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Icon(Icons.Default.PermMedia, contentDescription = null, modifier = Modifier.size(17.dp))
                         Spacer(modifier = Modifier.width(4.dp))
-                        Text("Gallery", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                        Text("Gallery", fontWeight = FontWeight.ExtraBold, fontSize = 12.sp)
                     }
 
                     Button(
                         onClick = { onPlay(openTarget) },
                         modifier = Modifier
                             .weight(1f)
+                            .height(48.dp)
                             .testTag("play_downloaded_button"),
                         colors = ButtonDefaults.buttonColors(
                             containerColor = NeonCyan,
-                            contentColor = Color.Black
+                            contentColor = Color(0xFF031418)
                         ),
-                        shape = RoundedCornerShape(12.dp)
+                        shape = RoundedCornerShape(12.dp),
+                        contentPadding = PaddingValues(horizontal = 8.dp)
                     ) {
-                        Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(17.dp))
                         Spacer(modifier = Modifier.width(4.dp))
-                        Text("Watch", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                        Text("Watch", fontWeight = FontWeight.ExtraBold, fontSize = 12.sp)
                     }
 
                     OutlinedButton(
@@ -354,9 +405,12 @@ fun ActiveDownloadCard(
                         },
                         modifier = Modifier
                             .weight(1f)
+                            .height(48.dp)
                             .testTag("share_downloaded_button"),
+                        border = BorderStroke(1.dp, ObsidianCardBorder),
                         colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White),
-                        shape = RoundedCornerShape(12.dp)
+                        shape = RoundedCornerShape(12.dp),
+                        contentPadding = PaddingValues(horizontal = 8.dp)
                     ) {
                         Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(modifier = Modifier.width(4.dp))
@@ -365,5 +419,32 @@ fun ActiveDownloadCard(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun MiniCardBadge(
+    text: String,
+    tint: Color,
+    icon: androidx.compose.ui.graphics.vector.ImageVector? = null
+) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier
+            .background(ObsidianSurfaceVariant, RoundedCornerShape(6.dp))
+            .border(1.dp, tint.copy(alpha = 0.42f), RoundedCornerShape(6.dp))
+            .padding(horizontal = 7.dp, vertical = 3.dp)
+    ) {
+        if (icon != null) {
+            Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(11.dp))
+            Spacer(modifier = Modifier.width(3.dp))
+        }
+        Text(
+            text = text,
+            color = tint,
+            fontSize = 9.5.sp,
+            fontWeight = FontWeight.ExtraBold,
+            maxLines = 1
+        )
     }
 }

@@ -1,6 +1,7 @@
 package com.example.data.engine
 
 import android.content.Context
+import android.media.MediaCodec
 import android.media.MediaCodecInfo
 import android.media.MediaCodecList
 import android.media.MediaExtractor
@@ -12,8 +13,11 @@ import com.example.data.api.TikTokNetworkClient
 import okhttp3.Request
 import java.io.File
 import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.roundToInt
 
 /**
  * Resolution classification based strictly on genuine source dimensions / stream descriptors.
@@ -140,6 +144,52 @@ object UltraVideoEngine {
             lower.contains("vp9") -> "VP9"
             lower.contains("h264") || lower.contains("avc") -> "H.264"
             else -> rawCodec?.uppercase()?.take(8).orEmpty().ifBlank { "MP4" }
+        }
+    }
+
+    /**
+     * Extracts genuine FPS from numeric metadata or TikTok CDN gear tokens (e.g., 120fps / 60fps).
+     */
+    fun parseFpsHint(fpsValue: Int, gearName: String = ""): Int {
+        if (fpsValue > 0) return fpsValue
+        val lower = gearName.lowercase()
+        return when {
+            lower.contains("120fps") || lower.contains("fps120") || lower.contains("_120") -> 120
+            lower.contains("90fps") || lower.contains("fps90") || lower.contains("_90") -> 90
+            lower.contains("60fps") || lower.contains("fps60") || lower.contains("_60") -> 60
+            lower.contains("50fps") || lower.contains("fps50") -> 50
+            lower.contains("30fps") || lower.contains("fps30") -> 30
+            else -> 0
+        }
+    }
+
+    /**
+     * Peak-safe soft-knee audio loudness amplifier (~+5.5 dB default).
+     * Boosts quiet/normal original sound linearly while smoothly compressing peaks
+     * below digital full-scale (|out| <= 0.98 * Short.MAX_VALUE) to prevent clipping/distortion.
+     */
+    fun applySoftPeakLoudness(
+        samples: ShortArray,
+        count: Int = samples.size,
+        linearGain: Float = 1.88f
+    ) {
+        val safeCount = count.coerceIn(0, samples.size)
+        val knee = 0.75f
+        val headroom = 0.23f // knee + headroom = 0.98 max normalized output
+
+        for (i in 0 until safeCount) {
+            val normalized = samples[i] / 32768f
+            val boosted = normalized * linearGain
+            val mag = abs(boosted)
+            val shaped = if (mag <= knee) {
+                boosted
+            } else {
+                val excess = (mag - knee) / headroom
+                val compressed = knee + headroom * (excess / (1f + excess))
+                if (boosted >= 0f) compressed else -compressed
+            }
+            val outSample = (shaped * 32767f).roundToInt().coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt())
+            samples[i] = outSample.toShort()
         }
     }
 
@@ -288,6 +338,7 @@ object UltraVideoEngine {
         var height = 0
         var fps = 0
         var bitrate = 0L
+        var codec = ""
         var isHdr = false
         var hasAudio = true
 
@@ -324,6 +375,37 @@ object UltraVideoEngine {
             } finally {
                 runCatching { retriever.release() }
             }
+
+            if (fps == 0 || codec.isBlank()) {
+                val extractor = MediaExtractor()
+                try {
+                    val headers = mutableMapOf(
+                        "User-Agent" to TikTokNetworkClient.DESKTOP_USER_AGENT,
+                        "Referer" to "https://www.tiktok.com/"
+                    )
+                    TikTokNetworkClient.cookieHeaderFor(url)?.let { headers["Cookie"] = it }
+                    extractor.setDataSource(url, headers)
+                    for (i in 0 until extractor.trackCount) {
+                        val fmt = extractor.getTrackFormat(i)
+                        val mime = fmt.getString(MediaFormat.KEY_MIME).orEmpty()
+                        if (mime.startsWith("video/")) {
+                            if (fps == 0 && fmt.containsKey(MediaFormat.KEY_FRAME_RATE)) {
+                                val f = runCatching { fmt.getInteger(MediaFormat.KEY_FRAME_RATE) }.getOrNull()
+                                    ?: runCatching { fmt.getFloat(MediaFormat.KEY_FRAME_RATE).roundToInt() }.getOrNull()
+                                    ?: 0
+                                if (f > 1) fps = f
+                            }
+                            if (codec.isBlank()) {
+                                codec = normalizeCodecLabel(mime)
+                            }
+                            break
+                        }
+                    }
+                } catch (_: Throwable) {
+                } finally {
+                    runCatching { extractor.release() }
+                }
+            }
         }
 
         return StreamProbeResult(
@@ -333,6 +415,7 @@ object UltraVideoEngine {
             height = height,
             fps = fps,
             bitrateBps = bitrate,
+            codec = codec,
             isHdr = isHdr,
             hasAudioTrack = hasAudio
         )
@@ -481,6 +564,251 @@ object UltraVideoEngine {
             runCatching { muxer?.release() }
             runCatching { videoExtractor.release() }
             runCatching { audioExtractor.release() }
+        }
+    }
+
+    /**
+     * Produces a boosted-loudness AAC M4A file from any decodable audio source using MediaCodec +
+     * peak-safe soft-knee amplification (zero clipping, API 24+ compatible).
+     */
+    fun transcodeBoostedAudioToM4a(
+        sourceAudioFile: File,
+        outputM4aFile: File,
+        linearGain: Float = 1.88f,
+        onProgress: (Float) -> Unit = {}
+    ): Result<File> {
+        val extractor = MediaExtractor()
+        var decoder: MediaCodec? = null
+        var encoder: MediaCodec? = null
+        var muxer: MediaMuxer? = null
+
+        return try {
+            extractor.setDataSource(sourceAudioFile.absolutePath)
+            var audioTrackIndex = -1
+            var inputFormat: MediaFormat? = null
+            for (i in 0 until extractor.trackCount) {
+                val fmt = extractor.getTrackFormat(i)
+                val mime = fmt.getString(MediaFormat.KEY_MIME).orEmpty()
+                if (mime.startsWith("audio/")) {
+                    audioTrackIndex = i
+                    inputFormat = fmt
+                    break
+                }
+            }
+            if (audioTrackIndex < 0 || inputFormat == null) {
+                return Result.failure(IllegalStateException("No audio track found to boost"))
+            }
+
+            extractor.selectTrack(audioTrackIndex)
+            val inputMime = inputFormat.getString(MediaFormat.KEY_MIME)!!
+            val sampleRate = runCatching { inputFormat.getInteger(MediaFormat.KEY_SAMPLE_RATE) }.getOrDefault(44100).coerceIn(8000, 96000)
+            val channelCount = runCatching { inputFormat.getInteger(MediaFormat.KEY_CHANNEL_COUNT) }.getOrDefault(2).coerceIn(1, 2)
+            val durationUs = runCatching { inputFormat.getLong(MediaFormat.KEY_DURATION) }.getOrDefault(0L)
+
+            decoder = MediaCodec.createDecoderByType(inputMime)
+            decoder.configure(inputFormat, null, null, 0)
+            decoder.start()
+
+            val targetAacFormat = MediaFormat.createAudioFormat(MediaFormat.MIMETYPE_AUDIO_AAC, sampleRate, channelCount).apply {
+                setInteger(MediaFormat.KEY_AAC_PROFILE, MediaCodecInfo.CodecProfileLevel.AACObjectLC)
+                setInteger(MediaFormat.KEY_BIT_RATE, 256_000)
+                setInteger(MediaFormat.KEY_MAX_INPUT_SIZE, 262_144)
+            }
+            encoder = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_AUDIO_AAC)
+            encoder.configure(targetAacFormat, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
+            encoder.start()
+
+            if (outputM4aFile.exists()) outputM4aFile.delete()
+            muxer = MediaMuxer(outputM4aFile.absolutePath, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
+            var muxerTrack = -1
+            var muxerStarted = false
+
+            val decInfo = MediaCodec.BufferInfo()
+            val encInfo = MediaCodec.BufferInfo()
+            var extractorDone = false
+            var decoderDone = false
+            var encoderDone = false
+            var lastMuxedPtsUs = -1L
+            var safetyTicks = 0
+
+            fun drainEncoder(endOfStream: Boolean) {
+                var encAttempts = 0
+                while (encAttempts < 120) {
+                    encAttempts++
+                    val outIdx = encoder.dequeueOutputBuffer(encInfo, if (endOfStream) 6000L else 0L)
+                    when {
+                        outIdx == MediaCodec.INFO_TRY_AGAIN_LATER -> {
+                            if (!endOfStream) break
+                        }
+                        outIdx == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> {
+                            if (!muxerStarted) {
+                                muxerTrack = muxer.addTrack(encoder.outputFormat)
+                                muxer.start()
+                                muxerStarted = true
+                            }
+                        }
+                        outIdx >= 0 -> {
+                            val outBuf = encoder.getOutputBuffer(outIdx)
+                            if ((encInfo.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG) != 0) {
+                                encInfo.size = 0
+                            }
+                            if (outBuf != null && encInfo.size > 0 && muxerStarted) {
+                                outBuf.position(encInfo.offset)
+                                outBuf.limit(encInfo.offset + encInfo.size)
+                                if (encInfo.presentationTimeUs <= lastMuxedPtsUs) {
+                                    encInfo.presentationTimeUs = lastMuxedPtsUs + 1L
+                                }
+                                lastMuxedPtsUs = encInfo.presentationTimeUs
+                                muxer.writeSampleData(muxerTrack, outBuf, encInfo)
+                            }
+                            encoder.releaseOutputBuffer(outIdx, false)
+                            if ((encInfo.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0) {
+                                encoderDone = true
+                                break
+                            }
+                        }
+                    }
+                }
+            }
+
+            while (!encoderDone && safetyTicks < 60_000) {
+                safetyTicks++
+                if (!extractorDone) {
+                    val inIdx = decoder.dequeueInputBuffer(2500L)
+                    if (inIdx >= 0) {
+                        val inBuf = decoder.getInputBuffer(inIdx)
+                        if (inBuf != null) {
+                            val sampleSize = extractor.readSampleData(inBuf, 0)
+                            if (sampleSize < 0) {
+                                decoder.queueInputBuffer(inIdx, 0, 0, 0L, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
+                                extractorDone = true
+                            } else {
+                                val pts = extractor.sampleTime.coerceAtLeast(0L)
+                                decoder.queueInputBuffer(inIdx, 0, sampleSize, pts, 0)
+                                extractor.advance()
+                            }
+                        }
+                    }
+                }
+
+                if (!decoderDone) {
+                    val decOutIdx = decoder.dequeueOutputBuffer(decInfo, 2500L)
+                    if (decOutIdx >= 0) {
+                        val pcmBuf = decoder.getOutputBuffer(decOutIdx)
+                        val isDecEos = (decInfo.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0
+
+                        if (pcmBuf != null && decInfo.size > 0) {
+                            pcmBuf.position(decInfo.offset)
+                            pcmBuf.limit(decInfo.offset + decInfo.size)
+                            val byteCount = decInfo.size
+                            val pcmBytes = ByteArray(byteCount)
+                            pcmBuf.get(pcmBytes)
+
+                            // Convert little-endian 16-bit PCM bytes -> Shorts, apply peak-safe boost -> back to bytes
+                            val sampleCount = byteCount / 2
+                            val samples = ShortArray(sampleCount)
+                            ByteBuffer.wrap(pcmBytes).order(ByteOrder.LITTLE_ENDIAN).asShortBuffer().get(samples)
+                            applySoftPeakLoudness(samples, sampleCount, linearGain)
+                            ByteBuffer.wrap(pcmBytes).order(ByteOrder.LITTLE_ENDIAN).asShortBuffer().put(samples)
+
+                            var offset = 0
+                            while (offset < pcmBytes.size) {
+                                val encInIdx = encoder.dequeueInputBuffer(5000L)
+                                if (encInIdx >= 0) {
+                                    val encInBuf = encoder.getInputBuffer(encInIdx) ?: break
+                                    encInBuf.clear()
+                                    val chunk = min(encInBuf.remaining(), pcmBytes.size - offset)
+                                    encInBuf.put(pcmBytes, offset, chunk)
+                                    val chunkPts = decInfo.presentationTimeUs + ((offset / (2L * channelCount)) * 1_000_000L / sampleRate)
+                                    encoder.queueInputBuffer(encInIdx, 0, chunk, chunkPts, 0)
+                                    offset += chunk
+                                } else {
+                                    drainEncoder(false)
+                                }
+                            }
+                            if (durationUs > 0L) {
+                                onProgress((decInfo.presentationTimeUs.toFloat() / durationUs.toFloat()).coerceIn(0f, 1f))
+                            }
+                        }
+
+                        decoder.releaseOutputBuffer(decOutIdx, false)
+                        if (isDecEos) {
+                            decoderDone = true
+                            val eosIdx = encoder.dequeueInputBuffer(5000L)
+                            if (eosIdx >= 0) {
+                                encoder.queueInputBuffer(eosIdx, 0, 0, 0L, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
+                            }
+                        }
+                    }
+                }
+
+                drainEncoder(decoderDone)
+            }
+
+            if (muxerStarted) {
+                muxer.stop()
+            } else {
+                return Result.failure(IllegalStateException("Muxer did not start"))
+            }
+            onProgress(1f)
+            Result.success(outputM4aFile)
+        } catch (e: Throwable) {
+            runCatching { if (outputM4aFile.exists()) outputM4aFile.delete() }
+            Result.failure(e)
+        } finally {
+            runCatching { decoder?.stop() }
+            runCatching { decoder?.release() }
+            runCatching { encoder?.stop() }
+            runCatching { encoder?.release() }
+            runCatching { muxer?.release() }
+            runCatching { extractor.release() }
+        }
+    }
+
+    /**
+     * Merges video and optional separate audio, applying Peak-Safe Original Loud Sound boost
+     * to the audio track while preserving the 4K/8K 120FPS/HDR video track 100% losslessly.
+     */
+    fun enhanceAudioAndMux(
+        videoFile: File,
+        separateAudioFile: File? = null,
+        outputFile: File,
+        loudSoundBoost: Boolean = true,
+        linearGain: Float = 1.88f,
+        tempBoostedAudioFile: File,
+        onProgress: (Float) -> Unit = {}
+    ): Result<File> {
+        val audioSource = if (separateAudioFile != null && separateAudioFile.exists() && separateAudioFile.length() > 0L) {
+            separateAudioFile
+        } else {
+            videoFile
+        }
+
+        if (loudSoundBoost && hasAudioTrack(audioSource)) {
+            val boostResult = transcodeBoostedAudioToM4a(
+                sourceAudioFile = audioSource,
+                outputM4aFile = tempBoostedAudioFile,
+                linearGain = linearGain,
+                onProgress = { frac -> onProgress(frac * 0.65f) }
+            )
+            if (boostResult.isSuccess && tempBoostedAudioFile.exists() && tempBoostedAudioFile.length() > 0L) {
+                val muxRes = mergeVideoAndAudio(
+                    videoFile = videoFile,
+                    audioFile = tempBoostedAudioFile,
+                    outputFile = outputFile,
+                    onProgress = { frac -> onProgress(0.65f + frac * 0.35f) }
+                )
+                if (muxRes.isSuccess) return muxRes
+            }
+        }
+
+        // Fallback: lossless merge if separateAudioFile provided, otherwise lossless videoFile pass-through
+        return if (separateAudioFile != null && separateAudioFile.exists() && separateAudioFile.length() > 0L) {
+            mergeVideoAndAudio(videoFile, separateAudioFile, outputFile, onProgress)
+        } else {
+            videoFile.copyTo(outputFile, overwrite = true)
+            onProgress(1f)
+            Result.success(outputFile)
         }
     }
 

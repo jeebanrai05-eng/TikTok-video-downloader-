@@ -464,7 +464,7 @@ class DownloadRepository(private val context: Context) {
                     val codecType = UltraVideoEngine.normalizeCodecLabel(
                         entry.optString("CodecType").ifBlank { defaultCodec }
                     )
-                    val fps = entry.optInt("FPS", defaultFps)
+                    val fps = UltraVideoEngine.parseFpsHint(entry.optInt("FPS", defaultFps), gearName)
                     val isHdr = entry.optInt("HDRType", 0) > 0 || entry.optBoolean("isHDR", false) ||
                         gearName.contains("hdr", ignoreCase = true)
 
@@ -528,14 +528,15 @@ class DownloadRepository(private val context: Context) {
                 return null
             }
 
-            // Sort genuinely by resolution rank first, then bitrate descending
+            // Sort genuinely by resolution rank first, then highest FPS (e.g. 120FPS > 60FPS > 30FPS), then bitrate
             val sorted = candidates.sortedWith(
                 compareByDescending<StreamCandidate> { it.tier.priorityRank }
+                    .thenByDescending { it.fps }
                     .thenByDescending { it.bitrate }
                     .thenByDescending { it.size }
             )
 
-            // Keep best stream per DownloadQuality tier (no duplicate tiers, no fake 8K)
+            // Keep best stream per DownloadQuality tier (no duplicate tiers, no fake 4K/8K)
             val streamOptions = mutableListOf<VideoStreamOption>()
             val seenQualities = mutableSetOf<DownloadQuality>()
             sorted.forEachIndexed { idx, c ->
@@ -543,8 +544,19 @@ class DownloadRepository(private val context: Context) {
                 if (seenQualities.add(q)) {
                     val isTop = idx == 0
                     val is8k = c.tier == ResolutionTier.UHD_8K_4320P
-                    val label = if (isTop) "${c.tier.displayTitle} (Original)" else c.tier.displayTitle
-                    val badge = if (isTop) "ORIGINAL • ${c.tier.shortBadge}" else c.tier.shortBadge
+                    val fpsSuffix = if (c.fps >= 60) " ${c.fps}FPS" else ""
+                    val label = if (c.tier == ResolutionTier.UHD_4K_2160P && c.fps >= 100) {
+                        if (isTop) "4K ${c.fps}FPS Ultra (Original)" else "4K ${c.fps}FPS Ultra"
+                    } else if (isTop) {
+                        "${c.tier.displayTitle}$fpsSuffix (Original)"
+                    } else {
+                        "${c.tier.displayTitle}$fpsSuffix"
+                    }
+                    val badge = if (isTop) {
+                        "ORIGINAL • ${c.tier.shortBadge}$fpsSuffix"
+                    } else {
+                        "${c.tier.shortBadge}$fpsSuffix"
+                    }
                     streamOptions.add(
                         VideoStreamOption(
                             quality = q,
@@ -616,7 +628,9 @@ class DownloadRepository(private val context: Context) {
                 originalTikTokUrl = canonicalUrl,
                 images = imageList,
                 streamOptions = streamOptions,
-                maxDetectedResolution = top?.tier?.shortBadge ?: if (imageList.isNotEmpty()) "Photo Slides" else "Original",
+                maxDetectedResolution = top?.let {
+                    if (it.fps >= 60) "${it.tier.shortBadge} • ${it.fps}FPS" else it.tier.shortBadge
+                } ?: if (imageList.isNotEmpty()) "Photo Slides" else "Original",
                 sourceWidth = top?.width ?: defaultWidth,
                 sourceHeight = top?.height ?: defaultHeight,
                 sourceFps = top?.fps ?: defaultFps,
@@ -989,6 +1003,7 @@ class DownloadRepository(private val context: Context) {
         val h = if (probe.height > 0) probe.height else meta.sourceHeight
         val fps = if (probe.fps > 0) probe.fps else meta.sourceFps
         val bitrate = if (probe.bitrateBps > 0L) probe.bitrateBps else meta.sourceBitrateBps
+        val probedCodec = if (probe.codec.isNotBlank()) probe.codec else meta.sourceCodec
         val isHdr = meta.hasHdr || probe.isHdr
         val trueTier = UltraVideoEngine.classifyResolution(width = w, height = h)
         val trueQuality = tierToQuality(trueTier)
@@ -1001,22 +1016,25 @@ class DownloadRepository(private val context: Context) {
                     val resolvedSize = if (probe.contentLength > 0L) probe.contentLength else opt.sizeBytes
                     val resolvedTier = if (w > 0 && h > 0) trueTier else opt.tier
                     val resolvedQuality = if (w > 0 && h > 0) trueQuality else opt.quality
+                    val resolvedCodec = if (probedCodec.isNotBlank()) probedCodec else opt.codec
+                    val fpsSuffix = if (fps >= 60) " ${fps}FPS" else ""
                     opt.copy(
                         quality = resolvedQuality,
                         tier = resolvedTier,
-                        label = "${resolvedTier.displayTitle} (Original)",
-                        badge = "ORIGINAL • ${resolvedTier.shortBadge}",
+                        label = "${resolvedTier.displayTitle}$fpsSuffix (Original)",
+                        badge = "ORIGINAL • ${resolvedTier.shortBadge}$fpsSuffix",
                         description = buildString {
                             if (w > 0 && h > 0) append("${w}×${h}") else append("Original source stream")
                             if (fps > 0) append(" • ${fps}FPS")
                             if (isHdr) append(" • HDR")
-                            if (opt.codec.isNotBlank()) append(" • ${opt.codec}")
+                            if (resolvedCodec.isNotBlank()) append(" • $resolvedCodec")
                         },
                         sizeBytes = resolvedSize,
                         width = w,
                         height = h,
                         fps = fps,
                         bitrateBps = bitrate,
+                        codec = resolvedCodec,
                         isHdr = isHdr,
                         isGenuine8k = resolvedTier == ResolutionTier.UHD_8K_4320P,
                         supportsByteRanges = probe.supportsByteRanges
@@ -1036,11 +1054,14 @@ class DownloadRepository(private val context: Context) {
             sourceWidth = w,
             sourceHeight = h,
             sourceFps = fps,
+            sourceCodec = probedCodec,
             sourceBitrateBps = bitrate,
             hasHdr = isHdr,
             hasGenuine8k = genuine8k,
             hasGenuine4k = genuine4k,
-            maxDetectedResolution = topOpt?.tier?.shortBadge ?: meta.maxDetectedResolution,
+            maxDetectedResolution = topOpt?.let {
+                if (fps >= 60) "${it.tier.shortBadge} • ${fps}FPS" else it.tier.shortBadge
+            } ?: meta.maxDetectedResolution,
             ultra8kUrl = if (genuine8k) topUrl else "",
             ultra8kSize = if (genuine8k) topSize else 0L,
             ultraHdrUrl = if (topOpt?.quality == DownloadQuality.HDR_ULTRA) topUrl else meta.ultraHdrUrl,
