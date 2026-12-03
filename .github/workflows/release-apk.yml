@@ -30,6 +30,8 @@ jobs:
   build-apk:
     name: Build & Package Android APK
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
 
     steps:
       - name: Checkout Repository
@@ -172,13 +174,43 @@ jobs:
 
       - name: Publish GitHub Release
         if: steps.release_info.outputs.publish == 'true'
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: ${{ steps.release_info.outputs.tag_name }}
-          name: ${{ steps.release_info.outputs.title }}
-          body_path: release_body.md
-          files: build-apks/TikSave-Release.apk
-          token: ${{ secrets.GITHUB_TOKEN }}
-          draft: false
-          prerelease: false
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.RELEASE_TOKEN || secrets.GH_TOKEN || secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          RELEASE_TAG: ${{ steps.release_info.outputs.tag_name }}
+          RELEASE_TITLE: ${{ steps.release_info.outputs.title }}
+        run: |
+          set -euo pipefail
+          APK_FILE="build-apks/TikSave-Release.apk"
+
+          if [ ! -f "$APK_FILE" ]; then
+            echo "::error::Release APK not found at $APK_FILE"
+            exit 1
+          fi
+
+          if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+            echo "Found existing release $RELEASE_TAG. Updating APK asset and release notes..."
+            if gh release upload "$RELEASE_TAG" "$APK_FILE" --clobber && \
+               gh release edit "$RELEASE_TAG" --title "$RELEASE_TITLE" --notes-file release_body.md; then
+              echo "Successfully updated GitHub Release $RELEASE_TAG"
+            else
+              echo "::warning::In-place update failed for $RELEASE_TAG; recreating release on $GITHUB_SHA..."
+              if gh release delete "$RELEASE_TAG" --yes && \
+                 gh release create "$RELEASE_TAG" "$APK_FILE" --target "$GITHUB_SHA" --title "$RELEASE_TITLE" --notes-file release_body.md; then
+                echo "Successfully recreated GitHub Release $RELEASE_TAG"
+              else
+                echo "::error::GitHub denied write access to release $RELEASE_TAG (403 Resource not accessible by integration). Enable 'Read and write permissions' under GitHub Repo Settings -> Actions -> General -> Workflow permissions, and ensure Immutable Releases is not locking $RELEASE_TAG."
+                exit 1
+              fi
+            fi
+          else
+            echo "Creating GitHub Release $RELEASE_TAG at commit $GITHUB_SHA..."
+            if gh release create "$RELEASE_TAG" "$APK_FILE" --target "$GITHUB_SHA" --title "$RELEASE_TITLE" --notes-file release_body.md; then
+              echo "Successfully created GitHub Release $RELEASE_TAG"
+            else
+              echo "::error::GitHub denied permission to create release $RELEASE_TAG. Enable 'Read and write permissions' under GitHub Repo Settings -> Actions -> General -> Workflow permissions (or add a RELEASE_TOKEN secret)."
+              exit 1
+            fi
+          fi
 
