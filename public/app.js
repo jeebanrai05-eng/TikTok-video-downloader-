@@ -1,5 +1,5 @@
 /**
- * TikSave Web - Application Logic (v1.2.1)
+ * TikSave Web - Application Logic (v1.0.2 All-Device Universal Release)
  * Matches com.example.ui.screens and com.example.data.repository
  */
 
@@ -12,6 +12,8 @@ const state = {
   downloadInterval: null,
   downloadPaused: false,
   history: [],
+  recentLinks: [],
+  perfMode: 'auto', // 'auto' | 'lite' | 'ultra'
   preferences: {
     enable8k: true,
     enableHdr: true,
@@ -93,16 +95,18 @@ const SAMPLE_VIDEOS = [
 // Initialize on DOM ready
 document.addEventListener('DOMContentLoaded', () => {
   loadPreferences();
+  loadPerfMode();
   loadHistory();
+  loadRecentLinks();
   setupClipboardListener();
   handleInputStateChange();
   initAiStudio();
-  initV120FeatureSpotlight();
+  initV102FeatureSpotlight();
 });
 
-// v1.2.1 New Feature Spotlight (Highlighted for 1-2 days / 48 hours)
-function initV120FeatureSpotlight() {
-  const STORAGE_KEY = 'tiksave_v121_4k120_spotlight_start';
+// v1.0.2 New Feature Spotlight (Highlighted for 48 hours / 1-2 days)
+function initV102FeatureSpotlight() {
+  const STORAGE_KEY = 'tiksave_v102_alldevice_spotlight_start';
   const DURATION_MS = 48 * 60 * 60 * 1000;
   let startMs = Date.now();
 
@@ -119,26 +123,178 @@ function initV120FeatureSpotlight() {
   const isHighlighted = remainingMs > 0;
   const hoursLeft = Math.max(1, Math.min(48, Math.ceil(remainingMs / 3600000)));
 
-  const card = document.getElementById('spotlight-batch-card');
+  const recentCard = document.getElementById('recent-links-card');
+  const recentBadge = document.getElementById('recent-links-spotlight-badge');
+  const batchCard = document.getElementById('spotlight-batch-card');
   const badge = document.getElementById('spotlight-badge');
   const tabPill = document.getElementById('batch-tab-new-pill');
 
-  if (card) {
-    if (isHighlighted) card.classList.add('spotlight-active');
-    else card.classList.remove('spotlight-active');
+  if (recentCard) {
+    recentCard.classList.toggle('spotlight-active', isHighlighted);
   }
-  if (badge) {
+  if (recentBadge) {
     if (isHighlighted) {
-      badge.classList.remove('settled');
-      badge.textContent = `NEW ✨ • ${hoursLeft}H SPOTLIGHT`;
+      recentBadge.classList.remove('settled');
+      recentBadge.textContent = `NEW ✨ • ${hoursLeft}H SPOTLIGHT`;
     } else {
-      badge.classList.add('settled');
-      badge.textContent = 'v1.2.1 FEATURE';
+      recentBadge.classList.add('settled');
+      recentBadge.textContent = 'v1.0.2 FEATURE';
     }
   }
-  if (tabPill) {
-    tabPill.style.display = isHighlighted ? 'inline-block' : 'none';
+  if (batchCard) batchCard.classList.remove('spotlight-active');
+  if (badge) {
+    badge.classList.add('settled');
+    badge.textContent = 'BULK SAVER';
   }
+  if (tabPill) tabPill.style.display = 'none';
+}
+
+// ==========================================================================
+// All-Device Performance Mode (Lite Smooth / Ultra) & Quick Recent Links
+// ==========================================================================
+
+function detectHardwareLiteRecommended() {
+  const mem = typeof navigator.deviceMemory === 'number' ? navigator.deviceMemory : null;
+  const cores = typeof navigator.hardwareConcurrency === 'number' ? navigator.hardwareConcurrency : null;
+  const reducedMotion = typeof window.matchMedia === 'function' &&
+    window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const isBudgetHardware = (mem !== null && mem <= 4) || (cores !== null && cores <= 4);
+  return {
+    recommendedLite: isBudgetHardware || reducedMotion,
+    specLabel: `${mem ? mem + 'GB RAM' : 'Standard RAM'}${cores ? ' • ' + cores + ' Cores' : ''}`
+  };
+}
+
+function loadPerfMode() {
+  try {
+    const saved = localStorage.getItem('tiksave_perf_mode');
+    if (saved === 'auto' || saved === 'lite' || saved === 'ultra') {
+      state.perfMode = saved;
+    }
+  } catch (e) {}
+  applyPerfModeUi();
+}
+
+function setPerfMode(mode) {
+  if (mode !== 'auto' && mode !== 'lite' && mode !== 'ultra') return;
+  state.perfMode = mode;
+  try {
+    localStorage.setItem('tiksave_perf_mode', mode);
+  } catch (e) {}
+  applyPerfModeUi();
+}
+
+function toggleLiteModeSetting(checked) {
+  setPerfMode(checked ? 'lite' : 'auto');
+}
+
+function applyPerfModeUi() {
+  const probe = detectHardwareLiteRecommended();
+  const isLiteEffective = state.perfMode === 'lite' || (state.perfMode === 'auto' && probe.recommendedLite);
+
+  document.body.classList.toggle('lite-mode', isLiteEffective);
+
+  ['auto', 'lite', 'ultra'].forEach(m => {
+    const pill = document.getElementById(`perf-pill-${m}`);
+    if (pill) pill.classList.toggle('active', state.perfMode === m);
+  });
+
+  const badgeEl = document.getElementById('perf-effective-badge');
+  if (badgeEl) {
+    badgeEl.textContent = isLiteEffective ? 'LITE SAFE (NO LAG)' : 'ULTRA FLAGSHIP';
+    badgeEl.classList.toggle('lite', isLiteEffective);
+  }
+
+  const specEl = document.getElementById('perf-device-spec');
+  if (specEl) {
+    specEl.textContent = `${probe.specLabel} • ${isLiteEffective ? 'Smooth Lite' : '60FPS Glow'}`;
+  }
+
+  const settingLite = document.getElementById('setting-lite');
+  if (settingLite) settingLite.checked = isLiteEffective;
+}
+
+function loadRecentLinks() {
+  try {
+    const raw = localStorage.getItem('tiksave_recent_links');
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed)) state.recentLinks = parsed.slice(0, 8);
+    }
+  } catch (e) {
+    state.recentLinks = [];
+  }
+  renderRecentLinks();
+}
+
+function recordRecentLink(meta, rawUrl) {
+  const targetUrl = (rawUrl || meta.originalUrl || '').trim();
+  if (!targetUrl) return;
+  const entry = {
+    url: targetUrl,
+    title: (meta.title || 'TikTok Video').trim(),
+    author: meta.authorUsername || meta.authorNickname || '@tiktok',
+    badge: meta.sourceLabel || 'HD'
+  };
+  state.recentLinks = [entry, ...state.recentLinks.filter(r => r.url !== targetUrl)].slice(0, 8);
+  try {
+    localStorage.setItem('tiksave_recent_links', JSON.stringify(state.recentLinks));
+  } catch (e) {}
+  renderRecentLinks();
+}
+
+function selectRecentLink(index) {
+  const entry = state.recentLinks[index];
+  if (!entry) return;
+  const input = document.getElementById('url-input');
+  if (input) {
+    input.value = entry.url;
+    handleInputStateChange();
+    startExtraction();
+  }
+}
+
+function clearRecentLinks() {
+  state.recentLinks = [];
+  try {
+    localStorage.removeItem('tiksave_recent_links');
+  } catch (e) {}
+  renderRecentLinks();
+  showToast('Recent links cleared');
+}
+
+function escapeHtmlSafe(str) {
+  return String(str || '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function renderRecentLinks() {
+  const listEl = document.getElementById('recent-links-list');
+  const clearBtn = document.getElementById('btn-clear-recent-links');
+  if (!listEl) return;
+
+  if (clearBtn) {
+    clearBtn.style.display = state.recentLinks.length > 0 ? 'inline-flex' : 'none';
+  }
+
+  if (state.recentLinks.length === 0) {
+    listEl.innerHTML = '<div class="recent-links-empty">Resolved TikTok links appear here for instant 1-tap re-fetch.</div>';
+    return;
+  }
+
+  listEl.innerHTML = state.recentLinks.map((entry, idx) => `
+    <button class="recent-link-row" onclick="selectRecentLink(${idx})">
+      <div class="recent-link-main">
+        <div class="recent-link-title">${escapeHtmlSafe(entry.title)}</div>
+        <div class="recent-link-meta">${escapeHtmlSafe(entry.author)} • ${escapeHtmlSafe(entry.url)}</div>
+      </div>
+      <span class="recent-link-badge">${escapeHtmlSafe(entry.badge)}</span>
+    </button>
+  `).join('');
 }
 
 // Tab Switching
@@ -557,8 +713,9 @@ function displayResult(meta) {
   card.classList.add('visible');
   card.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
 
-  // Save to History
+  // Save to History & Quick Recent Links
   saveToHistory(meta);
+  recordRecentLink(meta, meta.originalUrl);
 }
 
 // Download Trigger with Modern Download Modal

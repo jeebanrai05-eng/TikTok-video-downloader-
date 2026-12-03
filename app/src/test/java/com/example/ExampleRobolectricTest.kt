@@ -1,23 +1,49 @@
 package com.example
 
+import android.app.ActivityManager
+import android.app.Application
 import android.content.Context
+import android.os.Looper
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToNode
 import androidx.test.core.app.ApplicationProvider
+import com.example.data.engine.EffectiveRenderTier
+import com.example.data.engine.PerformanceMode
+import com.example.data.engine.UltraVideoEngine
 import com.example.data.model.DownloadQuality
+import com.example.data.model.ExtractionState
+import com.example.data.model.VideoMetadata
 import com.example.data.repository.DownloadRepository
+import com.example.ui.screens.DownloaderScreen
+import com.example.ui.theme.MyApplicationTheme
 import com.example.ui.util.FormatUtils
+import com.example.ui.viewmodel.MainViewModel
+import com.example.ui.viewmodel.RecentLinkEntry
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowActivityManager
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36])
 class ExampleRobolectricTest {
+
+  @get:Rule
+  val composeTestRule = createComposeRule()
 
   @Test
   fun `read string from context`() {
@@ -27,9 +53,9 @@ class ExampleRobolectricTest {
   }
 
   @Test
-  fun `verify build version is updated to 1_2_1`() {
-    assertEquals("1.2.1", BuildConfig.VERSION_NAME)
-    assertEquals(16, BuildConfig.VERSION_CODE)
+  fun `verify build version is updated to 1_0_2`() {
+    assertEquals("1.0.2", BuildConfig.VERSION_NAME)
+    assertEquals(17, BuildConfig.VERSION_CODE)
   }
 
   @Test
@@ -278,6 +304,121 @@ class ExampleRobolectricTest {
     assertEquals("4K 2160p • 120FPS", meta.maxDetectedResolution)
     assertEquals("https://cdn.example.com/4k_120.mp4", meta.ultraHdrUrl)
     assertEquals("https://cdn.example.com/4k_120.mp4", meta.bestVideoUrl)
+  }
+
+  @Test
+  fun `probeDeviceCapabilities detects low RAM budget devices as LITE anti-freeze tier`() {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    val am = context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
+    val shadowAm = Shadows.shadowOf(am)
+    shadowAm.setIsLowRamDevice(true)
+
+    val caps = UltraVideoEngine.probeDeviceCapabilities(context)
+    assertTrue(caps.isLowRamDevice)
+    assertEquals(EffectiveRenderTier.LITE, caps.effectiveTier)
+    assertEquals(PerformanceMode.LITE, caps.recommendedPerformanceMode)
+    assertEquals(2, caps.recommendedParallelConnections)
+  }
+
+  @Test
+  fun `MainViewModel persists PerformanceMode and RecentLinks history`() {
+    val app = ApplicationProvider.getApplicationContext<Application>()
+    app.getSharedPreferences("tiksave_prefs", Context.MODE_PRIVATE).edit().clear().commit()
+
+    val vm = MainViewModel(app)
+    vm.setPerformanceMode(PerformanceMode.LITE)
+    Shadows.shadowOf(Looper.getMainLooper()).idle()
+    assertEquals(PerformanceMode.LITE, vm.performanceMode.value)
+    assertEquals(EffectiveRenderTier.LITE, UltraVideoEngine.resolveEffectiveTier(vm.performanceMode.value, vm.deviceCapabilities.value))
+    assertTrue(vm.isLiteMode.value)
+
+    val sampleMeta = VideoMetadata(
+      id = "9001",
+      title = "Redmi 13C Smooth Test",
+      authorNickname = "Tester",
+      authorUsername = "@tester",
+      authorAvatar = "",
+      coverUrl = "",
+      durationSeconds = 18,
+      playCount = 500L,
+      likeCount = 50L,
+      commentCount = 2L,
+      shareCount = 1L,
+      standardHdUrl = "https://cdn.example.com/1080.mp4",
+      originalTikTokUrl = "https://vt.tiktok.com/ZMtester/",
+      maxDetectedResolution = "1080p • 60FPS"
+    )
+    vm.recordRecentLink(sampleMeta, sampleMeta.originalTikTokUrl)
+    assertEquals(1, vm.recentLinks.value.size)
+    assertEquals("Redmi 13C Smooth Test", vm.recentLinks.value.first().title)
+
+    // Verify persistence across ViewModel recreation
+    val recreatedVm = MainViewModel(app)
+    assertEquals(PerformanceMode.LITE, recreatedVm.performanceMode.value)
+    assertEquals(1, recreatedVm.recentLinks.value.size)
+    assertEquals("https://vt.tiktok.com/ZMtester/", recreatedVm.recentLinks.value.first().url)
+
+    recreatedVm.clearRecentLinks()
+    assertTrue(recreatedVm.recentLinks.value.isEmpty())
+  }
+
+  @Test
+  fun `DownloaderScreen renders All-Device Performance Mode bar and Quick Recent Links card`() {
+    var selectedMode: PerformanceMode? = null
+    var tappedRecent: RecentLinkEntry? = null
+    val recentEntry = RecentLinkEntry(
+      url = "https://vt.tiktok.com/ZMrecent1/",
+      title = "Kathmandu Aerial 4K",
+      author = "@nepal_drones",
+      resolutionBadge = "4K 120FPS",
+      timestampMs = 1_700_000_000_000L
+    )
+
+    composeTestRule.setContent {
+      MyApplicationTheme {
+        DownloaderScreen(
+          urlInput = "",
+          onUrlChange = {},
+          clipboardLink = null,
+          onUseClipboardLink = {},
+          onDismissClipboard = {},
+          onPasteClick = {},
+          onClearClick = {},
+          onExtractClick = {},
+          onSelectSample = {},
+          extractionState = ExtractionState.Idle,
+          selectedQuality = DownloadQuality.ULTRA_8K_120FPS,
+          onQualitySelected = {},
+          onDownloadClick = { _, _ -> },
+          onPreviewClick = { _, _ -> },
+          onGenerateAiClick = {},
+          onDownloadPhotoSlide = { _, _ -> },
+          activeDownload = null,
+          onCancelDownload = {},
+          onDismissActiveDownload = {},
+          performanceMode = PerformanceMode.AUTO,
+          onPerformanceModeChange = { selectedMode = it },
+          effectiveTier = EffectiveRenderTier.LITE,
+          liteMode = true,
+          recentLinks = listOf(recentEntry),
+          onSelectRecentLink = { tappedRecent = it },
+          onClearRecentLinks = {},
+          isBatchFeatureHighlighted = true,
+          highlightRemainingLabel = "NEW ✨ • 48H SPOTLIGHT",
+          modifier = Modifier.testTag("downloader_lazy_list")
+        )
+      }
+    }
+
+    composeTestRule.waitForIdle()
+    composeTestRule.onNodeWithTag("all_device_perf_bar").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("perf_mode_lite").performClick()
+    assertEquals(PerformanceMode.LITE, selectedMode)
+
+    composeTestRule.onNodeWithTag("downloader_lazy_list").performScrollToNode(hasTestTag("recent_links_card"))
+    composeTestRule.onNodeWithTag("recent_links_card").assertIsDisplayed()
+    composeTestRule.onNodeWithTag("recent_link_item_0").performClick()
+    assertEquals(recentEntry.url, tappedRecent?.url)
   }
 }
 

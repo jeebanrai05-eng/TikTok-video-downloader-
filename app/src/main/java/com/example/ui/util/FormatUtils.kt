@@ -90,8 +90,8 @@ object FormatUtils {
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             }
             context.startActivity(Intent.createChooser(shareIntent, "Share TikSave Media"))
-        } catch (e: Exception) {
-            e.printStackTrace()
+        } catch (_: Exception) {
+            Toast.makeText(context, "No compatible app found to share this file", Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -109,8 +109,8 @@ object FormatUtils {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
             context.startActivity(Intent.createChooser(viewIntent, "Open in Gallery / Player"))
-        } catch (e: Exception) {
-            e.printStackTrace()
+        } catch (_: Exception) {
+            Toast.makeText(context, "No compatible player or gallery app found", Toast.LENGTH_SHORT).show()
         }
     }
 

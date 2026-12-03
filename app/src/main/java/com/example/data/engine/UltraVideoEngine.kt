@@ -1,5 +1,6 @@
 package com.example.data.engine
 
+import android.app.ActivityManager
 import android.content.Context
 import android.media.MediaCodec
 import android.media.MediaCodecInfo
@@ -10,6 +11,7 @@ import android.media.MediaMetadataRetriever
 import android.media.MediaMuxer
 import android.os.Build
 import com.example.data.api.TikTokNetworkClient
+import com.example.data.model.VideoMetadata
 import okhttp3.Request
 import java.io.File
 import java.nio.ByteBuffer
@@ -18,6 +20,19 @@ import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
+
+enum class PerformanceMode(val label: String, val badge: String) {
+    AUTO("Auto Smart", "AUTO"),
+    LITE("Lite (All-Device)", "LITE"),
+    BALANCED("Balanced", "BALANCED"),
+    ULTRA("Ultra Flagship", "ULTRA")
+}
+
+enum class EffectiveRenderTier {
+    LITE,
+    BALANCED,
+    ULTRA
+}
 
 /**
  * Resolution classification based strictly on genuine source dimensions / stream descriptors.
@@ -46,7 +61,13 @@ data class DeviceHardwareCapabilities(
     val supports4kHwDecode: Boolean,
     val supportsHdr10: Boolean,
     val recommendedParallelConnections: Int,
-    val maxCodecSummary: String
+    val maxCodecSummary: String,
+    val totalRamMb: Long = 4096L,
+    val cpuCores: Int = 4,
+    val isLowRamDevice: Boolean = false,
+    val recommendedPerformanceMode: PerformanceMode = PerformanceMode.BALANCED,
+    val effectiveTier: EffectiveRenderTier = EffectiveRenderTier.BALANCED,
+    val deviceTierLabel: String = "Balanced"
 )
 
 data class ByteRangeChunk(
@@ -193,10 +214,80 @@ object UltraVideoEngine {
         }
     }
 
+    fun resolveEffectiveTier(mode: PerformanceMode, caps: DeviceHardwareCapabilities): EffectiveRenderTier {
+        return when (mode) {
+            PerformanceMode.AUTO -> caps.effectiveTier
+            PerformanceMode.LITE -> EffectiveRenderTier.LITE
+            PerformanceMode.BALANCED -> EffectiveRenderTier.BALANCED
+            PerformanceMode.ULTRA -> EffectiveRenderTier.ULTRA
+        }
+    }
+
+    fun recommendedConnectionsFor(tier: EffectiveRenderTier, turboEnabled: Boolean): Int {
+        if (!turboEnabled) return 1
+        return when (tier) {
+            EffectiveRenderTier.LITE -> 2
+            EffectiveRenderTier.BALANCED -> 3
+            EffectiveRenderTier.ULTRA -> 4
+        }
+    }
+
     /**
-     * Inspects device MediaCodecList hardware capabilities (API 24+).
+     * Picks an in-app preview URL guaranteed not to lock up hardware decoders on low-end / 1080p-max devices
+     * (e.g., Redmi 13C / Helio G85 when a creator posts 4K / 8K / AV1 streams).
+     * Downloaded files always remain selectable at full original quality.
      */
-    fun probeDeviceCapabilities(): DeviceHardwareCapabilities {
+    fun selectSafePreviewUrl(metadata: VideoMetadata, caps: DeviceHardwareCapabilities): Pair<String, Boolean> {
+        val options = metadata.streamOptions
+        if (options.isEmpty()) {
+            val fallback = if (!caps.supports4kHwDecode) {
+                metadata.standardHdUrl.ifBlank { metadata.normal720pUrl }.ifBlank { metadata.bestVideoUrl }
+            } else {
+                metadata.bestVideoUrl
+            }
+            val adapted = !caps.supports4kHwDecode &&
+                (metadata.hasGenuine4k || metadata.hasGenuine8k) &&
+                fallback.isNotBlank() &&
+                fallback != metadata.bestVideoUrl
+            return fallback to adapted
+        }
+
+        val maxAllowedHeight = when {
+            caps.supports8kHwDecode -> 4320
+            caps.supports4kHwDecode -> 2160
+            else -> 1080
+        }
+
+        val safeOption = options
+            .filter { opt ->
+                val h = max(opt.height, opt.tier.heightPx)
+                val codec = opt.codec.uppercase()
+                val av1Unsafe = !caps.supportsAv1Hw && codec.contains("AV1")
+                val highFpsUnsafe = !caps.supports4kHwDecode && opt.fps >= 90 && h > 1080
+                h <= maxAllowedHeight && !av1Unsafe && !highFpsUnsafe
+            }
+            .maxByOrNull { it.tier.priorityRank }
+
+        if (safeOption != null) {
+            val bestHeight = max(metadata.sourceHeight, metadata.bestStreamOption?.tier?.heightPx ?: 0)
+            val bestIsAv1 = !caps.supportsAv1Hw && metadata.sourceCodec.uppercase().contains("AV1")
+            val wasAdapted = (bestHeight > maxAllowedHeight || bestIsAv1) &&
+                safeOption.videoUrl != metadata.bestVideoUrl
+            return safeOption.videoUrl to wasAdapted
+        }
+
+        val lowestSafe = options.minByOrNull { it.tier.priorityRank }?.videoUrl
+            ?: metadata.normal720pUrl.ifBlank { metadata.standardHdUrl }.ifBlank { metadata.bestVideoUrl }
+        val wasSteppedDown = !caps.supports4kHwDecode && lowestSafe != metadata.bestVideoUrl
+        return lowestSafe to wasSteppedDown
+    }
+
+    /**
+     * Inspects device MediaCodecList + RAM + CPU hardware capabilities (API 24+).
+     */
+    fun probeDeviceCapabilities(): DeviceHardwareCapabilities = probeDeviceCapabilities(null)
+
+    fun probeDeviceCapabilities(context: Context?): DeviceHardwareCapabilities {
         return try {
             val codecs = MediaCodecList(MediaCodecList.ALL_CODECS).codecInfos
             var hevcHw = false
@@ -255,13 +346,61 @@ object UltraVideoEngine {
                 }
             }
 
-            val cores = Runtime.getRuntime().availableProcessors().coerceIn(2, 8)
-            val threads = if (cores >= 6) 4 else 3
+            val cores = Runtime.getRuntime().availableProcessors().coerceIn(2, 16)
+            var totalRamMb = 4096L
+            var isLowRam = false
+            if (context != null) {
+                runCatching {
+                    val am = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
+                    if (am != null) {
+                        isLowRam = am.isLowRamDevice
+                        val memInfo = ActivityManager.MemoryInfo()
+                        am.getMemoryInfo(memInfo)
+                        if (memInfo.totalMem > 0L) {
+                            totalRamMb = (memInfo.totalMem / (1024L * 1024L)).coerceAtLeast(512L)
+                        }
+                    }
+                }
+            }
+
+            // Classify Redmi 13C (4GB RAM / 1080p max HW decode / Mali-G52) & budget devices cleanly into LITE
+            val isBudgetHardware = isLowRam ||
+                totalRamMb <= 4600L ||
+                (!max4k && totalRamMb <= 6500L) ||
+                cores <= 4
+
+            val tier = when {
+                isBudgetHardware -> EffectiveRenderTier.LITE
+                max4k && totalRamMb >= 7400L && cores >= 8 -> EffectiveRenderTier.ULTRA
+                else -> EffectiveRenderTier.BALANCED
+            }
+
+            val recMode = when (tier) {
+                EffectiveRenderTier.LITE -> PerformanceMode.LITE
+                EffectiveRenderTier.BALANCED -> PerformanceMode.BALANCED
+                EffectiveRenderTier.ULTRA -> PerformanceMode.ULTRA
+            }
+
+            val threads = when (tier) {
+                EffectiveRenderTier.LITE -> 2
+                EffectiveRenderTier.BALANCED -> 3
+                EffectiveRenderTier.ULTRA -> 4
+            }
+
+            val tierLabel = when (tier) {
+                EffectiveRenderTier.LITE -> "Lite Safe"
+                EffectiveRenderTier.BALANCED -> "Balanced"
+                EffectiveRenderTier.ULTRA -> "Ultra HW"
+            }
+
+            val ramGbStr = String.format(java.util.Locale.US, "%.1f GB", totalRamMb / 1024f)
             val summary = buildList {
                 if (max8k) add("8K HW") else if (max4k) add("4K HW") else add("1080p HW")
                 if (hevcHw) add("HEVC")
                 if (av1Hw) add("AV1")
                 if (hdr10) add("HDR10")
+                add(ramGbStr)
+                if (tier == EffectiveRenderTier.LITE) add("Lite Safe")
             }.joinToString(" • ")
 
             DeviceHardwareCapabilities(
@@ -272,7 +411,13 @@ object UltraVideoEngine {
                 supports4kHwDecode = max4k,
                 supportsHdr10 = hdr10,
                 recommendedParallelConnections = threads,
-                maxCodecSummary = summary
+                maxCodecSummary = summary,
+                totalRamMb = totalRamMb,
+                cpuCores = cores,
+                isLowRamDevice = isLowRam,
+                recommendedPerformanceMode = recMode,
+                effectiveTier = tier,
+                deviceTierLabel = tierLabel
             )
         } catch (_: Throwable) {
             DeviceHardwareCapabilities(
@@ -280,10 +425,16 @@ object UltraVideoEngine {
                 supportsAv1Hw = false,
                 supportsH264Hw = true,
                 supports8kHwDecode = false,
-                supports4kHwDecode = true,
+                supports4kHwDecode = false,
                 supportsHdr10 = false,
-                recommendedParallelConnections = 3,
-                maxCodecSummary = "HW Accelerated"
+                recommendedParallelConnections = 2,
+                maxCodecSummary = "1080p HW • Safe Mode",
+                totalRamMb = 4096L,
+                cpuCores = 4,
+                isLowRamDevice = false,
+                recommendedPerformanceMode = PerformanceMode.LITE,
+                effectiveTier = EffectiveRenderTier.LITE,
+                deviceTierLabel = "Lite Safe"
             )
         }
     }
@@ -570,11 +721,13 @@ object UltraVideoEngine {
     /**
      * Produces a boosted-loudness AAC M4A file from any decodable audio source using MediaCodec +
      * peak-safe soft-knee amplification (zero clipping, API 24+ compatible).
+     * Includes wall-clock stall watchdogs & cooperative cancellation so budget OMX/C2 codecs never freeze.
      */
     fun transcodeBoostedAudioToM4a(
         sourceAudioFile: File,
         outputM4aFile: File,
         linearGain: Float = 1.88f,
+        isCancelled: () -> Boolean = { false },
         onProgress: (Float) -> Unit = {}
     ): Result<File> {
         val extractor = MediaExtractor()
@@ -629,25 +782,35 @@ object UltraVideoEngine {
             var decoderDone = false
             var encoderDone = false
             var lastMuxedPtsUs = -1L
-            var safetyTicks = 0
+
+            // Reusable scratch buffers to eliminate per-frame heap churn & GC freezes on low-end devices
+            var scratchBytes = ByteArray(16 * 1024)
+            var scratchSamples = ShortArray(8 * 1024)
+
+            val startWallMs = System.currentTimeMillis()
+            var lastProgressWallMs = startWallMs
 
             fun drainEncoder(endOfStream: Boolean) {
                 var encAttempts = 0
-                while (encAttempts < 120) {
+                val maxAttempts = if (endOfStream) 60 else 30
+                while (encAttempts < maxAttempts && !isCancelled()) {
                     encAttempts++
-                    val outIdx = encoder.dequeueOutputBuffer(encInfo, if (endOfStream) 6000L else 0L)
+                    val outIdx = encoder.dequeueOutputBuffer(encInfo, if (endOfStream) 4000L else 0L)
                     when {
                         outIdx == MediaCodec.INFO_TRY_AGAIN_LATER -> {
                             if (!endOfStream) break
+                            if (System.currentTimeMillis() - lastProgressWallMs > 8_000L) break
                         }
                         outIdx == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> {
                             if (!muxerStarted) {
                                 muxerTrack = muxer.addTrack(encoder.outputFormat)
                                 muxer.start()
                                 muxerStarted = true
+                                lastProgressWallMs = System.currentTimeMillis()
                             }
                         }
                         outIdx >= 0 -> {
+                            lastProgressWallMs = System.currentTimeMillis()
                             val outBuf = encoder.getOutputBuffer(outIdx)
                             if ((encInfo.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG) != 0) {
                                 encInfo.size = 0
@@ -671,10 +834,17 @@ object UltraVideoEngine {
                 }
             }
 
-            while (!encoderDone && safetyTicks < 60_000) {
-                safetyTicks++
+            while (!encoderDone) {
+                if (isCancelled()) {
+                    return Result.failure(IllegalStateException("Audio boost cancelled"))
+                }
+                val now = System.currentTimeMillis()
+                if (now - lastProgressWallMs > 8_000L || now - startWallMs > 35_000L) {
+                    return Result.failure(IllegalStateException("Audio codec watchdog timeout; falling back to lossless audio"))
+                }
+
                 if (!extractorDone) {
-                    val inIdx = decoder.dequeueInputBuffer(2500L)
+                    val inIdx = decoder.dequeueInputBuffer(2000L)
                     if (inIdx >= 0) {
                         val inBuf = decoder.getInputBuffer(inIdx)
                         if (inBuf != null) {
@@ -687,13 +857,15 @@ object UltraVideoEngine {
                                 decoder.queueInputBuffer(inIdx, 0, sampleSize, pts, 0)
                                 extractor.advance()
                             }
+                            lastProgressWallMs = System.currentTimeMillis()
                         }
                     }
                 }
 
                 if (!decoderDone) {
-                    val decOutIdx = decoder.dequeueOutputBuffer(decInfo, 2500L)
+                    val decOutIdx = decoder.dequeueOutputBuffer(decInfo, 2000L)
                     if (decOutIdx >= 0) {
+                        lastProgressWallMs = System.currentTimeMillis()
                         val pcmBuf = decoder.getOutputBuffer(decOutIdx)
                         val isDecEos = (decInfo.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0
 
@@ -701,27 +873,38 @@ object UltraVideoEngine {
                             pcmBuf.position(decInfo.offset)
                             pcmBuf.limit(decInfo.offset + decInfo.size)
                             val byteCount = decInfo.size
-                            val pcmBytes = ByteArray(byteCount)
-                            pcmBuf.get(pcmBytes)
+                            if (scratchBytes.size < byteCount) {
+                                scratchBytes = ByteArray(byteCount)
+                            }
+                            pcmBuf.get(scratchBytes, 0, byteCount)
 
                             // Convert little-endian 16-bit PCM bytes -> Shorts, apply peak-safe boost -> back to bytes
                             val sampleCount = byteCount / 2
-                            val samples = ShortArray(sampleCount)
-                            ByteBuffer.wrap(pcmBytes).order(ByteOrder.LITTLE_ENDIAN).asShortBuffer().get(samples)
-                            applySoftPeakLoudness(samples, sampleCount, linearGain)
-                            ByteBuffer.wrap(pcmBytes).order(ByteOrder.LITTLE_ENDIAN).asShortBuffer().put(samples)
+                            if (scratchSamples.size < sampleCount) {
+                                scratchSamples = ShortArray(sampleCount)
+                            }
+                            ByteBuffer.wrap(scratchBytes, 0, byteCount).order(ByteOrder.LITTLE_ENDIAN)
+                                .asShortBuffer().get(scratchSamples, 0, sampleCount)
+                            applySoftPeakLoudness(scratchSamples, sampleCount, linearGain)
+                            ByteBuffer.wrap(scratchBytes, 0, byteCount).order(ByteOrder.LITTLE_ENDIAN)
+                                .asShortBuffer().put(scratchSamples, 0, sampleCount)
 
                             var offset = 0
-                            while (offset < pcmBytes.size) {
-                                val encInIdx = encoder.dequeueInputBuffer(5000L)
+                            while (offset < byteCount && !isCancelled()) {
+                                if (System.currentTimeMillis() - lastProgressWallMs > 8_000L) {
+                                    decoder.releaseOutputBuffer(decOutIdx, false)
+                                    return Result.failure(IllegalStateException("Encoder input stall timeout"))
+                                }
+                                val encInIdx = encoder.dequeueInputBuffer(4000L)
                                 if (encInIdx >= 0) {
                                     val encInBuf = encoder.getInputBuffer(encInIdx) ?: break
                                     encInBuf.clear()
-                                    val chunk = min(encInBuf.remaining(), pcmBytes.size - offset)
-                                    encInBuf.put(pcmBytes, offset, chunk)
+                                    val chunk = min(encInBuf.remaining(), byteCount - offset)
+                                    encInBuf.put(scratchBytes, offset, chunk)
                                     val chunkPts = decInfo.presentationTimeUs + ((offset / (2L * channelCount)) * 1_000_000L / sampleRate)
                                     encoder.queueInputBuffer(encInIdx, 0, chunk, chunkPts, 0)
                                     offset += chunk
+                                    lastProgressWallMs = System.currentTimeMillis()
                                 } else {
                                     drainEncoder(false)
                                 }
@@ -734,7 +917,7 @@ object UltraVideoEngine {
                         decoder.releaseOutputBuffer(decOutIdx, false)
                         if (isDecEos) {
                             decoderDone = true
-                            val eosIdx = encoder.dequeueInputBuffer(5000L)
+                            val eosIdx = encoder.dequeueInputBuffer(4000L)
                             if (eosIdx >= 0) {
                                 encoder.queueInputBuffer(eosIdx, 0, 0, 0L, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
                             }
@@ -776,6 +959,7 @@ object UltraVideoEngine {
         loudSoundBoost: Boolean = true,
         linearGain: Float = 1.88f,
         tempBoostedAudioFile: File,
+        isCancelled: () -> Boolean = { false },
         onProgress: (Float) -> Unit = {}
     ): Result<File> {
         val audioSource = if (separateAudioFile != null && separateAudioFile.exists() && separateAudioFile.length() > 0L) {
@@ -789,6 +973,7 @@ object UltraVideoEngine {
                 sourceAudioFile = audioSource,
                 outputM4aFile = tempBoostedAudioFile,
                 linearGain = linearGain,
+                isCancelled = isCancelled,
                 onProgress = { frac -> onProgress(frac * 0.65f) }
             )
             if (boostResult.isSuccess && tempBoostedAudioFile.exists() && tempBoostedAudioFile.length() > 0L) {

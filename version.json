@@ -1,10 +1,10 @@
 {
-  "versionCode": 16,
-  "versionName": "1.2.1",
-  "releaseTitle": "TikSave v1.2.1 (4K 120FPS Ultra Engine, Original Loud Sound & Studio Download UI)",
-  "releaseNotes": "• Genuine 4K 120FPS Support: Automatically detects, probes, and prioritizes real 4K (2160p) and 120FPS / 60FPS streams alongside 8K HDR without ever upscaling or faking specs\n• Original Loud Sound (+6dB Crystal Boost): Download-time PCM soft-knee amplification (256 kbps AAC) paired with bit-for-bit lossless video muxing + live LoudnessEnhancer toggle in the built-in player\n• Studio Download UI Redesign: Upgraded Download Modal, Active Transfer Card, and Stream Selector with dual-ring progress gauges, 3-column speed/ETA bento telemetry, FPS & Loud Audio pills\n• Adaptive Parallel Transfers & Storage Optimization: Multi-range HTTP chunk acceleration with Pause/Resume/Auto-Retry and automatic temp-chunk cleanup\n• Verified Certificate: Signed with official CN=TikSave upload key for seamless self-updates",
-  "apkUrl": "https://github.com/jeebanrai05-eng/TikTok-video-downloader-/releases/download/v1.2.1/TikSave-Release.apk",
+  "versionCode": 17,
+  "versionName": "1.0.2",
+  "releaseTitle": "TikSave v1.0.2 (All-Device Anti-Freeze Engine, Lite Smooth Mode & Quick Recent Links)",
+  "releaseNotes": "• All-Device Anti-Freeze Compatibility (Low-RAM & Flagship): Automatically probes device RAM, CPU cores, and MediaCodec capabilities—enabling Lite Safe rendering (2x adaptive transfers, 32KB buffers, 14% RGB_565 image cache, deferred clipboard IPC) on Redmi 13C and 2GB-4GB budget devices while keeping 4K/8K ultra mode on flagships\n• Hardware-Safe Video Preview & Watchdog: Automatically picks a device-playable H.264/1080p preview stream if the phone lacks 4K/AV1 hardware decode, plus an 8s audio-codec stall watchdog so muxing never freezes\n• Performance Mode Selector (NEW): Switch anytime between Auto Smart, Lite (All-Device), Balanced, and Ultra Flagship in Downloader and Settings\n• Quick Recent Links History (NEW ✨): One-tap re-fetch strip storing your last 8 resolved TikTok links with author, resolution badge, and instant Clear\n• Genuine 4K 120FPS, 8K Ultra & Original Loud Sound (+6dB): Preserved with lossless MediaMuxer merging and verified CN=TikSave upload certificate",
+  "apkUrl": "https://github.com/jeebanrai05-eng/TikTok-video-downloader-/releases/download/v1.0.2/TikSave-Release.apk",
   "minSupportedVersion": "1.0.0",
   "mandatory": false,
-  "publishedAt": "2026-11-30"
+  "publishedAt": "2026-12-03"
 }

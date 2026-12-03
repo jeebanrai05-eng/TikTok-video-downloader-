@@ -90,6 +90,8 @@ class DownloadManagerService(private val context: Context) {
         separateAudioUrl: String = "",
         enableParallel: Boolean = true,
         loudSoundBoost: Boolean = true,
+        maxConnections: Int = 4,
+        ioBufferSizeBytes: Int = 64 * 1024,
         controlHandle: DownloadControlHandle = DownloadControlHandle(),
         onProgress: (
             status: DownloadStatus,
@@ -196,6 +198,7 @@ class DownloadManagerService(private val context: Context) {
                 }
 
                 try {
+                    val safeMaxConn = maxConnections.coerceIn(1, 6)
                     if (attempt > 0) {
                         onProgress(
                             DownloadStatus.RETRYING,
@@ -204,7 +207,7 @@ class DownloadManagerService(private val context: Context) {
                             totalBytes.coerceAtLeast(0L),
                             0L,
                             0,
-                            if (useParallel) 4 else 1,
+                            if (useParallel) safeMaxConn else 1,
                             attempt,
                             "Connection interrupted • Auto-retry $attempt/$maxAttempts..."
                         )
@@ -212,7 +215,7 @@ class DownloadManagerService(private val context: Context) {
                     }
 
                     if (useParallel) {
-                        val ranges = UltraVideoEngine.computeChunkRanges(totalBytes, maxConnections = 4)
+                        val ranges = UltraVideoEngine.computeChunkRanges(totalBytes, maxConnections = safeMaxConn)
                         downloadParallelChunks(
                             url = url,
                             ranges = ranges,
@@ -220,6 +223,7 @@ class DownloadManagerService(private val context: Context) {
                             resumeDir = resumeDir,
                             outputFile = assembledTempFile,
                             retryCount = attempt,
+                            ioBufferSizeBytes = ioBufferSizeBytes,
                             controlHandle = controlHandle,
                             onProgress = onProgress
                         )
@@ -231,6 +235,7 @@ class DownloadManagerService(private val context: Context) {
                             outputFile = assembledTempFile,
                             retryCount = attempt,
                             attemptIndex = attempt,
+                            ioBufferSizeBytes = ioBufferSizeBytes,
                             controlHandle = controlHandle,
                             onProgress = onProgress
                         )
@@ -300,13 +305,18 @@ class DownloadManagerService(private val context: Context) {
                     }
                 }
 
+                val codecAbortCheck = {
+                    controlHandle.isCancelled.get() || controlHandle.isPaused.get() || !coroutineContext.isActive
+                }
+
                 val muxResult = UltraVideoEngine.enhanceAudioAndMux(
                     videoFile = assembledTempFile,
                     separateAudioFile = sepAudioFile,
                     outputFile = muxOutputFile,
                     loudSoundBoost = shouldBoostVideoAudio,
                     linearGain = 1.88f,
-                    tempBoostedAudioFile = boostedAudioTempFile
+                    tempBoostedAudioFile = boostedAudioTempFile,
+                    isCancelled = codecAbortCheck
                 ) { muxFrac ->
                     val label = if (shouldBoostVideoAudio) {
                         "Boosting Original Loud Sound & lossless muxing (${(muxFrac * 100).toInt()}%)..."
@@ -341,10 +351,14 @@ class DownloadManagerService(private val context: Context) {
                     "Applying Peak-Safe Original Loud Sound boost..."
                 )
                 val gain = if (quality == DownloadQuality.AUDIO_HIGH_SOUND) 2.0f else 1.88f
+                val codecAbortCheck = {
+                    controlHandle.isCancelled.get() || controlHandle.isPaused.get() || !coroutineContext.isActive
+                }
                 val boostOnly = UltraVideoEngine.transcodeBoostedAudioToM4a(
                     sourceAudioFile = assembledTempFile,
                     outputM4aFile = boostedAudioTempFile,
-                    linearGain = gain
+                    linearGain = gain,
+                    isCancelled = codecAbortCheck
                 ) { frac ->
                     onProgress(
                         DownloadStatus.MERGING,
@@ -456,7 +470,7 @@ class DownloadManagerService(private val context: Context) {
                 finalBytes,
                 0L,
                 0,
-                if (useParallel) 4 else 1,
+                if (useParallel) maxConnections.coerceIn(1, 6) else 1,
                 attempt,
                 "Saved to $displayLocation"
             )
@@ -503,6 +517,7 @@ class DownloadManagerService(private val context: Context) {
         resumeDir: File,
         outputFile: File,
         retryCount: Int,
+        ioBufferSizeBytes: Int,
         controlHandle: DownloadControlHandle,
         onProgress: (
             status: DownloadStatus,
@@ -529,6 +544,7 @@ class DownloadManagerService(private val context: Context) {
         val lastSpeedTime = AtomicLong(System.currentTimeMillis())
         val bytesWindow = AtomicLong(0L)
         val threadCount = ranges.size
+        val safeBufferSize = ioBufferSizeBytes.coerceIn(16 * 1024, 128 * 1024)
 
         val jobs = ranges.mapIndexed { idx, chunk ->
             async(Dispatchers.IO) {
@@ -559,7 +575,7 @@ class DownloadManagerService(private val context: Context) {
                         }
 
                         FileOutputStream(partFile, appendMode).use { out ->
-                            val buffer = ByteArray(64 * 1024)
+                            val buffer = ByteArray(safeBufferSize)
                             body.byteStream().use { input ->
                                 while (isActive && !controlHandle.isPaused.get() && !controlHandle.isCancelled.get()) {
                                     val read = input.read(buffer)
@@ -631,6 +647,7 @@ class DownloadManagerService(private val context: Context) {
         outputFile: File,
         retryCount: Int,
         attemptIndex: Int,
+        ioBufferSizeBytes: Int,
         controlHandle: DownloadControlHandle,
         onProgress: (
             status: DownloadStatus,
@@ -671,7 +688,7 @@ class DownloadManagerService(private val context: Context) {
             }
             var lastSpeedCheckTime = System.currentTimeMillis()
             var bytesSinceLastCheck = 0L
-            val buffer = ByteArray(128 * 1024)
+            val buffer = ByteArray(ioBufferSizeBytes.coerceIn(16 * 1024, 128 * 1024))
 
             body.byteStream().use { inputStream: InputStream ->
                 FileOutputStream(resumeFile, appendMode).use { outputStream ->

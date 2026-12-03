@@ -2,10 +2,17 @@ package com.example
 
 import android.Manifest
 import android.app.Activity
+import android.app.ActivityManager
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
+import coil.Coil
+import coil.ImageLoader
+import coil.disk.DiskCache
+import coil.memory.MemoryCache
+import java.io.File
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -116,6 +123,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        configureAdaptiveCoilImageLoader(applicationContext)
 
         handleIncomingIntent(intent)
 
@@ -123,6 +131,34 @@ class MainActivity : ComponentActivity() {
             MyApplicationTheme {
                 TikSaveApp(viewModel = viewModel)
             }
+        }
+    }
+
+    private fun configureAdaptiveCoilImageLoader(context: Context) {
+        runCatching {
+            val am = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
+            val memInfo = ActivityManager.MemoryInfo()
+            am?.getMemoryInfo(memInfo)
+            val totalRamMb = if (memInfo.totalMem > 0L) memInfo.totalMem / (1024L * 1024L) else 4096L
+            val isLowRam = (am?.isLowRamDevice == true) || totalRamMb <= 4600L
+
+            val imageLoader = ImageLoader.Builder(context)
+                .memoryCache {
+                    MemoryCache.Builder(context)
+                        .maxSizePercent(if (isLowRam) 0.14 else 0.22)
+                        .build()
+                }
+                .diskCache {
+                    DiskCache.Builder()
+                        .directory(File(context.cacheDir, "coil_image_cache"))
+                        .maxSizeBytes(50L * 1024L * 1024L)
+                        .build()
+                }
+                .allowRgb565(isLowRam)
+                .crossfade(!isLowRam)
+                .respectCacheHeaders(false)
+                .build()
+            Coil.setImageLoader(imageLoader)
         }
     }
 
@@ -186,18 +222,27 @@ fun TikSaveApp(viewModel: MainViewModel) {
     val highlightRemainingLabel by viewModel.highlightRemainingLabel.collectAsStateWithLifecycle()
 
     val deviceCapabilities by viewModel.deviceCapabilities.collectAsStateWithLifecycle()
+    val performanceMode by viewModel.performanceMode.collectAsStateWithLifecycle()
+    val effectiveTier by viewModel.effectiveTier.collectAsStateWithLifecycle()
+    val isLiteMode by viewModel.isLiteMode.collectAsStateWithLifecycle()
+    val recentLinks by viewModel.recentLinks.collectAsStateWithLifecycle()
+    val previewAdaptationNote by viewModel.previewAdaptationNote.collectAsStateWithLifecycle()
     val pendingDeleteSender by viewModel.pendingDeleteIntentSender.collectAsStateWithLifecycle()
 
-    val logoTransition = rememberInfiniteTransition(label = "logo_pulse")
-    val logoScale by logoTransition.animateFloat(
-        initialValue = 0.94f,
-        targetValue = 1.06f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(1400, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "logo_scale"
-    )
+    val logoScale: Float = if (isLiteMode) {
+        1f
+    } else {
+        val logoTransition = rememberInfiniteTransition(label = "logo_pulse")
+        logoTransition.animateFloat(
+            initialValue = 0.94f,
+            targetValue = 1.06f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(1400, easing = FastOutSlowInEasing),
+                repeatMode = RepeatMode.Reverse
+            ),
+            label = "logo_scale"
+        ).value
+    }
 
     val notificationLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
@@ -483,9 +528,13 @@ fun TikSaveApp(viewModel: MainViewModel) {
                 .fillMaxSize()
                 .padding(innerPadding),
             transitionSpec = {
-                val direction = if (targetState.ordinal >= initialState.ordinal) 1 else -1
-                (fadeIn(tween(220)) + slideInHorizontally(tween(240)) { it / 10 * direction })
-                    .togetherWith(fadeOut(tween(180)) + slideOutHorizontally(tween(200)) { -it / 10 * direction })
+                if (isLiteMode) {
+                    fadeIn(tween(110)).togetherWith(fadeOut(tween(90)))
+                } else {
+                    val direction = if (targetState.ordinal >= initialState.ordinal) 1 else -1
+                    (fadeIn(tween(220)) + slideInHorizontally(tween(240)) { it / 10 * direction })
+                        .togetherWith(fadeOut(tween(180)) + slideOutHorizontally(tween(200)) { -it / 10 * direction })
+                }
             },
             label = "main_tab_transition"
         ) { tab ->
@@ -504,7 +553,10 @@ fun TikSaveApp(viewModel: MainViewModel) {
                     selectedQuality = selectedQuality,
                     onQualitySelected = viewModel::setSelectedQuality,
                     onDownloadClick = viewModel::startDownload,
-                    onPreviewClick = viewModel::previewMedia,
+                    onPreviewClick = { url, title -> viewModel.previewMedia(url, title) },
+                    onPreviewAdaptedClick = { url, title, isAdapted, sourceNote ->
+                        viewModel.previewMedia(url, title, isAdapted, sourceNote)
+                    },
                     onGenerateAiClick = viewModel::launchAiWithVideo,
                     onDownloadPhotoSlide = { url, idx ->
                         val currentExt = extractionState
@@ -519,6 +571,13 @@ fun TikSaveApp(viewModel: MainViewModel) {
                     onRetryDownload = viewModel::retryActiveDownload,
                     onDismissActiveDownload = viewModel::dismissActiveDownload,
                     deviceCapabilities = deviceCapabilities,
+                    performanceMode = performanceMode,
+                    onPerformanceModeChange = viewModel::setPerformanceMode,
+                    effectiveTier = effectiveTier,
+                    liteMode = isLiteMode,
+                    recentLinks = recentLinks,
+                    onSelectRecentLink = viewModel::selectRecentLink,
+                    onClearRecentLinks = viewModel::clearRecentLinks,
                     batchInputText = batchInputText,
                     onBatchInputChange = viewModel::onBatchInputChange,
                     batchSelectedQuality = batchSelectedQuality,
@@ -546,7 +605,7 @@ fun TikSaveApp(viewModel: MainViewModel) {
 
                 AppTab.LIBRARY -> LibraryScreen(
                     downloads = allDownloads,
-                    onPlayItem = viewModel::previewMedia,
+                    onPlayItem = { path, title -> viewModel.previewMedia(path, title) },
                     onDeleteItem = viewModel::deleteItem,
                     onToggleFavorite = { id -> viewModel.toggleFavorite(id) },
                     onClearAll = viewModel::clearAllHistory,
@@ -567,6 +626,10 @@ fun TikSaveApp(viewModel: MainViewModel) {
                     onWifiOnlyChange = viewModel::setWifiOnlyEnabled,
                     loudSoundEnabled = loudSoundEnabled,
                     onLoudSoundChange = viewModel::setLoudSoundEnabled,
+                    performanceMode = performanceMode,
+                    onPerformanceModeChange = viewModel::setPerformanceMode,
+                    deviceCapabilities = deviceCapabilities,
+                    effectiveTier = effectiveTier,
                     onClearCache = viewModel::clearCache,
                     onCheckForUpdates = { viewModel.checkForAppUpdates(silent = false) },
                     isCheckingForUpdates = isCheckingForUpdates
@@ -584,7 +647,8 @@ fun TikSaveApp(viewModel: MainViewModel) {
             onRetry = viewModel::retryActiveDownload,
             onMinimize = viewModel::hideDownloadModal,
             onPlay = { path -> viewModel.previewMedia(path, activeDownload!!.title) },
-            onDismiss = viewModel::dismissActiveDownload
+            onDismiss = viewModel::dismissActiveDownload,
+            liteMode = isLiteMode
         )
     }
 
@@ -593,7 +657,9 @@ fun TikSaveApp(viewModel: MainViewModel) {
             mediaUrlOrPath = mediaPath,
             title = title,
             onDismiss = viewModel::dismissPreview,
-            loudSoundDefault = loudSoundEnabled
+            loudSoundDefault = loudSoundEnabled,
+            isDeviceAdaptedPreview = previewAdaptationNote.first,
+            sourceQualityNote = previewAdaptationNote.second
         )
     }
 
@@ -605,7 +671,8 @@ fun TikSaveApp(viewModel: MainViewModel) {
             isInstalling = isInstallingUpdate,
             downloadProgress = updateDownloadProgress,
             onInstallUpdate = viewModel::installAppUpdate,
-            onDismiss = viewModel::dismissUpdateDialog
+            onDismiss = viewModel::dismissUpdateDialog,
+            liteMode = isLiteMode
         )
     }
 }

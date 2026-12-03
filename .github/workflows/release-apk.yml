@@ -15,13 +15,13 @@ on:
         type: boolean
         default: true
       tag_name:
-        description: 'Release Tag (e.g. v1.2.1)'
+        description: 'Release Tag (e.g. v1.0.2)'
         required: false
-        default: 'v1.2.1'
+        default: 'v1.0.2'
       release_title:
         description: 'Release Title'
         required: false
-        default: 'TikSave v1.2.1 (4K 120FPS Ultra Engine, Original Loud Sound & Studio Download UI)'
+        default: 'TikSave v1.0.2 (All-Device Anti-Freeze Engine, Lite Smooth Mode & Quick Recent Links)'
 
 permissions:
   contents: write
@@ -117,7 +117,7 @@ jobs:
         shell: bash
         run: |
           # Extract version from version.json or fallback
-          VER_NAME="1.2.1"
+          VER_NAME="1.0.2"
           if [ -f "version.json" ]; then
             PARSED_VER=$(grep -o '"versionName"[[:space:]]*:[[:space:]]*"[^"]*"' version.json | head -n 1 | cut -d'"' -f4)
             if [ -n "$PARSED_VER" ]; then
@@ -132,17 +132,17 @@ jobs:
             fi
             TITLE="${{ github.event.inputs.release_title }}"
             if [ -z "$TITLE" ]; then
-              TITLE="TikSave 8K 120FPS Ultra ${TAG}"
+              TITLE="TikSave All-Device Ultra ${TAG}"
             fi
             PUBLISH="${{ github.event.inputs.create_release }}"
           elif [[ "${{ github.ref }}" == refs/tags/* ]]; then
             TAG="${GITHUB_REF#refs/tags/}"
-            TITLE="TikSave 8K 120FPS Ultra ${TAG}"
+            TITLE="TikSave All-Device Ultra ${TAG}"
             PUBLISH="true"
           else
             # Pushed to main or master: automatically publish release
             TAG="v${VER_NAME}"
-            TITLE="TikSave 8K 120FPS Ultra ${TAG}"
+            TITLE="TikSave All-Device Ultra ${TAG}"
             PUBLISH="true"
           fi
 
@@ -157,17 +157,17 @@ jobs:
         shell: bash
         run: |
           cat << 'EOF' > release_body.md
-          ## 🚀 TikSave Ultra (v1.2.1 Release)
+          ## 🚀 TikSave All-Device Ultra (v1.0.2 • Build 17)
 
-          ### ✨ What's New in v1.2.1:
-          - **Genuine 4K 120FPS Engine**: Detects and prioritizes real 4K (2160p) and 120FPS/60FPS streams alongside 8K HDR without ever faking or upscaling 1080p.
-          - **Original Loud Sound (+6dB Crystal Boost)**: Peak-safe PCM soft-knee audio enhancement (256 kbps AAC) paired with bit-for-bit lossless video muxing plus a live Loud Sound player toggle.
-          - **Studio Download UI Redesign**: Modernized Download Modal, Active Transfer Card, and Result Stream Selector featuring dual-ring progress gauges, 3-column speed/ETA bento telemetry, FPS chips, and gradient CTAs.
-          - **Adaptive Parallel Transfers + Pause / Resume / Auto-Retry**: Multi-range HTTP chunk acceleration with persistent on-disk resume and automatic storage cleanup.
-          - **Verified Production Keystore**: Signed with official `CN=TikSave` certificate for smooth in-app self-updates.
+          ### ✨ What's New in v1.0.2:
+          - **All-Device Anti-Freeze Engine (Low-RAM to Flagship)**: Automatically probes device RAM, CPU cores, and hardware video codecs so budget devices like **Redmi 13C (4GB)** run buttery smooth in **Lite Safe Mode** (2x adaptive CDN threads, 32KB buffers, 14% RGB_565 image cache, deferred clipboard IPC, cached Canvas paths) without freezes.
+          - **Performance Mode Selector (NEW)**: Switch anytime between `Auto Smart`, `Lite (All-Device)`, `Balanced`, and `Ultra Flagship` from Downloader or Settings.
+          - **Quick Recent Links History (NEW ✨)**: One-tap re-fetch bar keeping your last 8 resolved TikTok videos with author & resolution badges.
+          - **Hardware-Safe Preview & Watchdog**: Automatically chooses a device-compatible H.264/1080p stream for in-app preview on phones without 4K/AV1 HW decode, plus an 8-second audio codec stall fallback watchdog.
+          - **Genuine 4K 120FPS, 8K HDR & Original Loud Sound (+6dB)**: Preserved in full with lossless `MediaMuxer` merging and verified `CN=TikSave` upload certificate.
 
           ### 📦 Download Links
-          - **[TikSave-Release.apk](https://github.com/jeebanrai05-eng/TikTok-video-downloader-/releases/download/v1.2.1/TikSave-Release.apk)** (Official Production Release)
+          - **[TikSave-Release.apk](https://github.com/jeebanrai05-eng/TikTok-video-downloader-/releases/download/v1.0.2/TikSave-Release.apk)** (Official Production Release)
           EOF
 
       - name: Publish GitHub Release

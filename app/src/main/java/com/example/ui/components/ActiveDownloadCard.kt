@@ -83,25 +83,30 @@ fun ActiveDownloadCard(
     onRetry: () -> Unit = {},
     onPlay: (filePath: String) -> Unit,
     onDismiss: () -> Unit,
+    liteMode: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
     val animatedProgress by animateFloatAsState(
         targetValue = download.progress.coerceIn(0f, 1f),
-        animationSpec = tween(durationMillis = 240, easing = FastOutSlowInEasing),
+        animationSpec = tween(durationMillis = if (liteMode) 120 else 240, easing = FastOutSlowInEasing),
         label = "DownloadProgress"
     )
 
-    val infiniteTransition = rememberInfiniteTransition(label = "pulse")
-    val pulseAlpha by infiniteTransition.animateFloat(
-        initialValue = 0.42f,
-        targetValue = 0.94f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(900, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "borderPulse"
-    )
+    val pulseAlpha: Float = if (liteMode) {
+        0.78f
+    } else {
+        val infiniteTransition = rememberInfiniteTransition(label = "pulse")
+        infiniteTransition.animateFloat(
+            initialValue = 0.42f,
+            targetValue = 0.94f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(900, easing = FastOutSlowInEasing),
+                repeatMode = RepeatMode.Reverse
+            ),
+            label = "borderPulse"
+        ).value
+    }
 
     val accentColor = when {
         download.isCompleted -> SuccessGreen

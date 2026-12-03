@@ -41,6 +41,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -53,6 +54,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.engine.DeviceHardwareCapabilities
+import com.example.data.engine.EffectiveRenderTier
 import com.example.ui.theme.ElectricBlue
 import com.example.ui.theme.HdrGold
 import com.example.ui.theme.NeonCyan
@@ -63,9 +65,9 @@ import com.example.ui.theme.TextSecondary
 import com.example.ui.theme.UltraPurple
 
 /**
- * 8K Ultra Video Engine Dashboard Banner.
- * Renders a futuristic engine activation core, live hardware codec/HDR/parallel telemetry,
- * and genuine resolution detection indicators optimized for 60fps across all devices.
+ * Adaptive All-Device Ultra Video Engine Dashboard Banner.
+ * Uses drawWithCache for background grid/radial shaders and disables continuous animations in Lite Mode
+ * so both Redmi 13C / low-RAM devices and 120Hz flagships run at locked native smoothness.
  */
 @Composable
 fun HeroSpeedBanner(
@@ -80,36 +82,60 @@ fun HeroSpeedBanner(
         maxCodecSummary = "4K HW • HEVC"
     ),
     isEngineActive: Boolean = false,
+    liteMode: Boolean = false,
+    effectiveTier: EffectiveRenderTier = deviceCapabilities.effectiveTier,
     modifier: Modifier = Modifier
 ) {
-    val infiniteTransition = rememberInfiniteTransition(label = "ultra_engine_anim")
-    val beaconScale by infiniteTransition.animateFloat(
-        initialValue = 0.86f,
-        targetValue = 1.24f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(if (isEngineActive) 550 else 1000, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "beacon_scale"
-    )
-    val borderGlow by infiniteTransition.animateFloat(
-        initialValue = 0.42f,
-        targetValue = 0.90f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(1700, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "border_glow"
-    )
-    val coreOrbit by infiniteTransition.animateFloat(
-        initialValue = 0f,
-        targetValue = 360f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(if (isEngineActive) 1500 else 4200, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "core_orbit"
-    )
+    val beaconScale: Float
+    val borderGlow: Float
+    val coreOrbit: Float
+
+    if (liteMode) {
+        beaconScale = 1f
+        borderGlow = 0.72f
+        coreOrbit = -45f
+    } else {
+        val infiniteTransition = rememberInfiniteTransition(label = "ultra_engine_anim")
+        beaconScale = infiniteTransition.animateFloat(
+            initialValue = 0.86f,
+            targetValue = 1.24f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(if (isEngineActive) 550 else 1000, easing = FastOutSlowInEasing),
+                repeatMode = RepeatMode.Reverse
+            ),
+            label = "beacon_scale"
+        ).value
+        borderGlow = infiniteTransition.animateFloat(
+            initialValue = 0.42f,
+            targetValue = 0.90f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(1700, easing = FastOutSlowInEasing),
+                repeatMode = RepeatMode.Reverse
+            ),
+            label = "border_glow"
+        ).value
+        coreOrbit = infiniteTransition.animateFloat(
+            initialValue = 0f,
+            targetValue = 360f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(if (isEngineActive) 1500 else 4200, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart
+            ),
+            label = "core_orbit"
+        ).value
+    }
+
+    val tierBadgeLabel = when (effectiveTier) {
+        EffectiveRenderTier.LITE -> "LITE SAFE"
+        EffectiveRenderTier.BALANCED -> "BALANCED"
+        EffectiveRenderTier.ULTRA -> "4K 120"
+    }
+
+    val connections = when (effectiveTier) {
+        EffectiveRenderTier.LITE -> 2
+        EffectiveRenderTier.BALANCED -> 3
+        EffectiveRenderTier.ULTRA -> 4
+    }
 
     Box(
         modifier = modifier
@@ -137,39 +163,47 @@ fun HeroSpeedBanner(
             )
             .testTag("ultra_engine_dashboard")
     ) {
-        Canvas(modifier = Modifier.matchParentSize()) {
-            val step = 24.dp.toPx()
-            val gridColor = Color.White.copy(alpha = 0.045f)
-            var x = 0f
-            while (x < size.width) {
-                drawLine(gridColor, Offset(x, 0f), Offset(x, size.height), strokeWidth = 1f)
-                x += step
-            }
-            var y = 0f
-            while (y < size.height) {
-                drawLine(gridColor, Offset(0f, y), Offset(size.width, y), strokeWidth = 1f)
-                y += step
-            }
-
-            drawCircle(
-                brush = Brush.radialGradient(
-                    colors = listOf(NeonCyan.copy(alpha = 0.22f), Color.Transparent),
-                    center = Offset(size.width * 0.88f, size.height * 0.16f),
-                    radius = size.width * 0.45f
-                ),
-                radius = size.width * 0.45f,
-                center = Offset(size.width * 0.88f, size.height * 0.16f)
-            )
-            drawCircle(
-                brush = Brush.radialGradient(
-                    colors = listOf(NeonMagenta.copy(alpha = 0.18f), Color.Transparent),
-                    center = Offset(size.width * 0.12f, size.height * 0.88f),
-                    radius = size.width * 0.45f
-                ),
-                radius = size.width * 0.45f,
-                center = Offset(size.width * 0.12f, size.height * 0.88f)
-            )
-        }
+        // Cached grid + radial accents built only once per size change
+        Spacer(
+            modifier = Modifier
+                .matchParentSize()
+                .drawWithCache {
+                    val step = 24.dp.toPx()
+                    val gridColor = Color.White.copy(alpha = 0.045f)
+                    val cyanGlowBrush = Brush.radialGradient(
+                        colors = listOf(NeonCyan.copy(alpha = 0.22f), Color.Transparent),
+                        center = Offset(size.width * 0.88f, size.height * 0.16f),
+                        radius = (size.width * 0.45f).coerceAtLeast(1f)
+                    )
+                    val magentaGlowBrush = Brush.radialGradient(
+                        colors = listOf(NeonMagenta.copy(alpha = 0.18f), Color.Transparent),
+                        center = Offset(size.width * 0.12f, size.height * 0.88f),
+                        radius = (size.width * 0.45f).coerceAtLeast(1f)
+                    )
+                    onDrawBehind {
+                        var x = 0f
+                        while (x < size.width) {
+                            drawLine(gridColor, Offset(x, 0f), Offset(x, size.height), strokeWidth = 1f)
+                            x += step
+                        }
+                        var y = 0f
+                        while (y < size.height) {
+                            drawLine(gridColor, Offset(0f, y), Offset(size.width, y), strokeWidth = 1f)
+                            y += step
+                        }
+                        drawCircle(
+                            brush = cyanGlowBrush,
+                            radius = size.width * 0.45f,
+                            center = Offset(size.width * 0.88f, size.height * 0.16f)
+                        )
+                        drawCircle(
+                            brush = magentaGlowBrush,
+                            radius = size.width * 0.45f,
+                            center = Offset(size.width * 0.12f, size.height * 0.88f)
+                        )
+                    }
+                }
+        )
 
         Column(
             modifier = Modifier
@@ -193,13 +227,15 @@ fun HeroSpeedBanner(
                     Box(
                         modifier = Modifier
                             .background(
-                                Brush.horizontalGradient(listOf(HdrGold, NeonMagenta)),
+                                Brush.horizontalGradient(
+                                    if (liteMode) listOf(SuccessGreen, NeonCyan) else listOf(HdrGold, NeonMagenta)
+                                ),
                                 RoundedCornerShape(4.dp)
                             )
                             .padding(horizontal = 5.dp, vertical = 1.dp)
                     ) {
                         Text(
-                            text = "4K 120",
+                            text = tierBadgeLabel,
                             style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Black),
                             color = Color(0xFF040914),
                             fontSize = 9.sp
@@ -207,10 +243,10 @@ fun HeroSpeedBanner(
                     }
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(
-                        text = "8K ULTRA VIDEO ENGINE",
+                        text = "ALL-DEVICE ULTRA ENGINE",
                         style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold),
                         color = HdrGold,
-                        letterSpacing = 0.6.sp,
+                        letterSpacing = 0.5.sp,
                         fontSize = 10.sp
                     )
                 }
@@ -238,7 +274,7 @@ fun HeroSpeedBanner(
                     )
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(
-                        text = if (isEngineActive) "Engine Processing" else "${deviceCapabilities.recommendedParallelConnections}x Turbo Ready",
+                        text = if (isEngineActive) "Processing" else "${connections}x Turbo Ready",
                         style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
                         color = if (isEngineActive) SuccessGreen else NeonCyan,
                         fontSize = 10.sp
@@ -248,7 +284,7 @@ fun HeroSpeedBanner(
 
             Spacer(modifier = Modifier.height(14.dp))
 
-            // Main Title + Futuristic Animated 8K Reactor Core
+            // Main Title + Futuristic Engine Core
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -256,7 +292,7 @@ fun HeroSpeedBanner(
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "TikTok Master Saver",
+                        text = "TikSave Universal Saver",
                         style = MaterialTheme.typography.titleLarge.copy(
                             fontWeight = FontWeight.ExtraBold,
                             letterSpacing = (-0.4).sp
@@ -265,7 +301,11 @@ fun HeroSpeedBanner(
                     )
                     Spacer(modifier = Modifier.height(3.dp))
                     Text(
-                        text = "Genuine 4K 120FPS • 8K • HDR + Loud Sound Muxer",
+                        text = if (liteMode) {
+                            "Lite Anti-Freeze Mode • Smooth on Redmi & All RAM"
+                        } else {
+                            "Genuine 4K 120FPS • 8K • HDR + Loud Sound Muxer"
+                        },
                         style = MaterialTheme.typography.labelSmall,
                         color = TextSecondary
                     )
@@ -303,14 +343,14 @@ fun HeroSpeedBanner(
                     }
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         Text(
-                            text = "120",
+                            text = if (liteMode) "ALL" else "120",
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Black,
                             color = Color.White,
                             lineHeight = 12.sp
                         )
                         Text(
-                            text = "FPS+",
+                            text = if (liteMode) "DEV" else "FPS+",
                             fontSize = 7.sp,
                             fontWeight = FontWeight.Bold,
                             color = NeonCyan,
@@ -341,7 +381,7 @@ fun HeroSpeedBanner(
                 )
                 EngineTelemetryChip(
                     icon = Icons.Default.Bolt,
-                    text = "${deviceCapabilities.recommendedParallelConnections}x Parallel Range",
+                    text = "${connections}x Parallel Range",
                     tint = HdrGold
                 )
                 EngineTelemetryChip(
@@ -368,17 +408,17 @@ fun HeroSpeedBanner(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Default.CheckCircle, contentDescription = null, tint = SuccessGreen, modifier = Modifier.size(14.dp))
                     Spacer(modifier = Modifier.width(5.dp))
-                    Text("Zero Watermark", style = MaterialTheme.typography.bodySmall, color = Color.White.copy(alpha = 0.92f), fontWeight = FontWeight.Medium)
+                    Text("All Devices", style = MaterialTheme.typography.bodySmall, color = Color.White.copy(alpha = 0.92f), fontWeight = FontWeight.Medium)
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Default.CheckCircle, contentDescription = null, tint = NeonCyan, modifier = Modifier.size(14.dp))
                     Spacer(modifier = Modifier.width(5.dp))
-                    Text("True 4K 120FPS", style = MaterialTheme.typography.bodySmall, color = Color.White.copy(alpha = 0.92f), fontWeight = FontWeight.Medium)
+                    Text("Zero Freeze", style = MaterialTheme.typography.bodySmall, color = Color.White.copy(alpha = 0.92f), fontWeight = FontWeight.Medium)
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Default.CheckCircle, contentDescription = null, tint = HdrGold, modifier = Modifier.size(14.dp))
                     Spacer(modifier = Modifier.width(5.dp))
-                    Text("Loud Audio", style = MaterialTheme.typography.bodySmall, color = Color.White.copy(alpha = 0.92f), fontWeight = FontWeight.Medium)
+                    Text("No Watermark", style = MaterialTheme.typography.bodySmall, color = Color.White.copy(alpha = 0.92f), fontWeight = FontWeight.Medium)
                 }
             }
         }

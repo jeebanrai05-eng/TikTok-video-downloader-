@@ -38,20 +38,20 @@
           </div>
         </div>
         <div class="brand-info">
-          <h1>TikSave <span class="brand-badge">V1.2.1 ULTRA</span></h1>
+          <h1>TikSave <span class="brand-badge">V1.0.2 ALL-DEVICE</span></h1>
         </div>
       </div>
 
       <div class="header-status">
-        <button class="header-circle-btn gold" onclick="showToast('TikSave v1.2.1 PRO • 4K 120FPS & Loud Audio Engine ⭐')" title="PRO ULTRA">
+        <button class="header-circle-btn gold" onclick="showToast('TikSave v1.0.2 • All-Device Anti-Freeze & 4K 120FPS Engine ⭐')" title="ALL-DEVICE ULTRA">
           <svg width="17" height="17" viewBox="0 0 24 24" fill="currentColor"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>
         </button>
         <button class="header-circle-btn cyan" onclick="switchTab('settings')" title="Settings">
           <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
         </button>
-        <a href="https://github.com/jeebanrai05-eng/TikTok-video-downloader-/releases/download/v1.2.1/TikSave-Release.apk" target="_blank" class="btn-apk-header">
+        <a href="https://github.com/jeebanrai05-eng/TikTok-video-downloader-/releases/download/v1.0.2/TikSave-Release.apk" target="_blank" class="btn-apk-header">
           <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
-          <span>APK v1.2.1</span>
+          <span>APK v1.0.2</span>
         </a>
       </div>
     </div>
@@ -124,6 +124,22 @@
               <span>Loud +6dB</span>
             </div>
           </div>
+        </div>
+      </div>
+
+      <!-- All-Device Performance Mode Bar (v1.0.2 Anti-Freeze Smooth Engine) -->
+      <div class="perf-mode-bar" id="all-device-perf-bar">
+        <div class="perf-mode-header">
+          <div class="perf-mode-title-wrap">
+            <span class="perf-mode-label">ALL-DEVICE PERFORMANCE</span>
+            <span class="perf-mode-badge" id="perf-effective-badge">AUTO SMART</span>
+          </div>
+          <span class="perf-device-spec" id="perf-device-spec">Detecting hardware...</span>
+        </div>
+        <div class="perf-pills-row">
+          <button class="perf-pill active" id="perf-pill-auto" onclick="setPerfMode('auto')">Auto Smart</button>
+          <button class="perf-pill" id="perf-pill-lite" onclick="setPerfMode('lite')">Lite (Budget / No Lag)</button>
+          <button class="perf-pill" id="perf-pill-ultra" onclick="setPerfMode('ultra')">Ultra Flagship</button>
         </div>
       </div>
 
@@ -248,7 +264,21 @@
         </div>
       </div>
 
-      <!-- v1.1.9 New Feature Spotlight Card (Highlighted for 48H / 1-2 Days) -->
+      <!-- v1.0.2 New Feature: Quick Recent Links History (48H Spotlight) -->
+      <div id="recent-links-card" class="spotlight-feature-card spotlight-active recent-links-card">
+        <div class="recent-links-header">
+          <div class="recent-links-title-row">
+            <span class="recent-links-title">Quick Recent Links</span>
+            <span id="recent-links-spotlight-badge" class="spotlight-badge">NEW ✨ • 48H SPOTLIGHT</span>
+          </div>
+          <button id="btn-clear-recent-links" class="btn-clear-recent" onclick="clearRecentLinks()" style="display: none;">Clear</button>
+        </div>
+        <div id="recent-links-list" class="recent-links-list">
+          <div class="recent-links-empty">Resolved TikTok links appear here for instant 1-tap re-fetch.</div>
+        </div>
+      </div>
+
+      <!-- Multi-Link Batch Queue Saver Card -->
       <div id="spotlight-batch-card" class="spotlight-feature-card spotlight-active">
         <div class="batch-spotlight-header" onclick="switchTab('batch')">
           <div class="batch-spotlight-left">
@@ -258,10 +288,10 @@
             <div>
               <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
                 <span style="font-size: 14px; font-weight: 800; color: #FFFFFF;">Multi-Link Batch Queue Saver</span>
-                <span id="spotlight-badge" class="spotlight-badge">NEW ✨ • 48H SPOTLIGHT</span>
+                <span id="spotlight-badge" class="spotlight-badge settled">BATCH ENGINE</span>
               </div>
               <div style="font-size: 11.5px; color: var(--text-secondary); margin-top: 2px;">
-                Paste multiple TikTok links at once & auto-save all watermark-free in bulk
+                Paste multiple TikTok links at once &amp; auto-save all watermark-free in bulk
               </div>
             </div>
           </div>
@@ -633,6 +663,17 @@
 
         <div class="settings-row">
           <div class="settings-info">
+            <h4>All-Device Lite Smooth UI</h4>
+            <p>Disables heavy glow/beam animations on budget phones &amp; Redmi 13C browsers for zero lag</p>
+          </div>
+          <label class="switch">
+            <input type="checkbox" id="setting-lite" onchange="toggleLiteModeSetting(this.checked)">
+            <span class="slider"></span>
+          </label>
+        </div>
+
+        <div class="settings-row">
+          <div class="settings-info">
             <h4>Auto Clipboard Detection</h4>
             <p>Automatically detect TikTok links when you focus or return to the app</p>
           </div>
@@ -648,19 +689,20 @@
         <div class="apk-left">
           <div style="display: flex; align-items: center; gap: 8px; margin-bottom: 6px;">
             <span class="brand-badge" style="background: rgba(0,242,254,0.2); color: var(--neon-cyan); border-color: var(--neon-cyan);">OFFICIAL RELEASE</span>
-            <span style="font-size: 11px; color: var(--text-secondary);">Android 7.0 - 15+</span>
+            <span style="font-size: 11px; color: var(--text-secondary);">Android 7.0 - 16 (All Devices)</span>
           </div>
-          <h3>TikSave for Android v1.2.1 (Production Release)</h3>
-          <p>Get the native TikSave Android app with genuine 4K 120FPS &amp; 8K Ultra Video Engine, Original Loud Sound (+6dB) audio boost, redesigned Studio Download UI, Pause/Resume/Auto-Retry, and lossless MediaMuxer merging.</p>
+          <h3>TikSave for Android v1.0.2 (All-Device Anti-Freeze Release)</h3>
+          <p>Built for every Android device—from Redmi 13C &amp; 2GB-4GB phones in Lite Safe Mode up to 4K 120FPS &amp; 8K flagships. Includes Quick Recent Links, Original Loud Sound (+6dB), Pause/Resume/Auto-Retry, and hardware-safe preview fallback.</p>
           <div class="apk-tags">
+            <span class="apk-tag">All-Device Smooth</span>
             <span class="apk-tag">4K 120FPS Engine</span>
             <span class="apk-tag">Loud Sound +6dB</span>
-            <span class="apk-tag">Self Update</span>
+            <span class="apk-tag">Quick Recent Links</span>
           </div>
         </div>
-        <a href="https://github.com/jeebanrai05-eng/TikTok-video-downloader-/releases/download/v1.2.1/TikSave-Release.apk" class="btn-apk-download" target="_blank">
+        <a href="https://github.com/jeebanrai05-eng/TikTok-video-downloader-/releases/download/v1.0.2/TikSave-Release.apk" class="btn-apk-download" target="_blank">
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
-          <span>Download v1.2.1 APK</span>
+          <span>Download v1.0.2 APK</span>
         </a>
       </div>
 
@@ -672,7 +714,7 @@
           </div>
           <div>
             <h4 style="font-size: 14px; font-weight: 700; color: #fff; margin-bottom: 2px;">गोपनीयता नीति (Privacy Policy)</h4>
-            <p style="font-size: 11px; color: var(--text-secondary); margin: 0;">100% on-device processing, zero telemetry & TikTok Developer compliant</p>
+            <p style="font-size: 11px; color: var(--text-secondary); margin: 0;">100% on-device processing, zero telemetry &amp; TikTok Developer compliant</p>
           </div>
         </div>
         <a href="./privacy.html" class="btn-sec-action" style="padding: 8px 14px; font-size: 12px; font-weight: 600; text-decoration: none; border-radius: 8px; white-space: nowrap;">
@@ -687,8 +729,8 @@
           <a href="https://github.com/jeebanrai05-eng/TikTok-video-downloader-" target="_blank" style="color: var(--text-secondary); text-decoration: none; margin: 0 8px;">GitHub Repo</a> • 
           <a href="mailto:jeebannraiii@gmail.com" style="color: var(--text-secondary); text-decoration: none; margin: 0 8px;">Contact Developer</a>
         </p>
-        TikSave Web & Android App • Version 1.2.1 (Build 16)<br>
-        Developed for ultra-fast, watermark-free TikTok media preservation.
+        TikSave Web &amp; Android App • Version 1.0.2 (Build 17)<br>
+        Developed for all-device, ultra-fast, watermark-free TikTok media preservation.
       </div>
     </section>
 

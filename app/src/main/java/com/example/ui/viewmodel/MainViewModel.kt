@@ -14,6 +14,8 @@ import com.example.data.db.DownloadItem
 import com.example.data.download.DownloadControlHandle
 import com.example.data.download.DownloadPausedException
 import com.example.data.engine.DeviceHardwareCapabilities
+import com.example.data.engine.EffectiveRenderTier
+import com.example.data.engine.PerformanceMode
 import com.example.data.engine.UltraVideoEngine
 import com.example.data.model.ActiveDownload
 import com.example.data.model.DownloadQuality
@@ -28,6 +30,7 @@ import com.example.ui.util.FormatUtils
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -35,9 +38,13 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
 import kotlin.random.Random
 
 enum class AppTab {
@@ -59,6 +66,14 @@ data class BatchDownloadState(
     val progressFraction: Float
         get() = if (totalCount <= 0) 0f else ((completedCount + failedCount).toFloat() / totalCount.toFloat()).coerceIn(0f, 1f)
 }
+
+data class RecentLinkEntry(
+    val url: String,
+    val title: String,
+    val author: String,
+    val resolutionBadge: String,
+    val timestampMs: Long
+)
 
 private data class PendingDownloadTask(
     val metadata: VideoMetadata,
@@ -102,6 +117,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val _previewingMedia = MutableStateFlow<Pair<String, String>?>(null)
     val previewingMedia: StateFlow<Pair<String, String>?> = _previewingMedia.asStateFlow()
 
+    private val _previewAdaptationNote = MutableStateFlow(Pair(false, ""))
+    val previewAdaptationNote: StateFlow<Pair<Boolean, String>> = _previewAdaptationNote.asStateFlow()
+
     private val _updateInfo = MutableStateFlow<AppUpdateInfo?>(null)
     val updateInfo: StateFlow<AppUpdateInfo?> = _updateInfo.asStateFlow()
 
@@ -123,13 +141,41 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             supportsAv1Hw = false,
             supportsH264Hw = true,
             supports8kHwDecode = false,
-            supports4kHwDecode = true,
+            supports4kHwDecode = false,
             supportsHdr10 = false,
-            recommendedParallelConnections = 4,
-            maxCodecSummary = "Probing GPU/Codec..."
+            recommendedParallelConnections = 2,
+            maxCodecSummary = "Probing GPU/RAM..."
         )
     )
     val deviceCapabilities: StateFlow<DeviceHardwareCapabilities> = _deviceCapabilities.asStateFlow()
+
+    private val _performanceMode = MutableStateFlow(
+        runCatching {
+            PerformanceMode.valueOf(prefs.getString("performance_mode", PerformanceMode.AUTO.name) ?: PerformanceMode.AUTO.name)
+        }.getOrDefault(PerformanceMode.AUTO)
+    )
+    val performanceMode: StateFlow<PerformanceMode> = _performanceMode.asStateFlow()
+
+    val effectiveTier: StateFlow<EffectiveRenderTier> = combine(_performanceMode, _deviceCapabilities) { mode, caps ->
+        UltraVideoEngine.resolveEffectiveTier(mode, caps)
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.Eagerly,
+        initialValue = UltraVideoEngine.resolveEffectiveTier(_performanceMode.value, _deviceCapabilities.value)
+    )
+
+    val isLiteMode: StateFlow<Boolean> = effectiveTier
+        .map { it == EffectiveRenderTier.LITE }
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.Eagerly,
+            initialValue = effectiveTier.value == EffectiveRenderTier.LITE
+        )
+
+    private val _recentLinks = MutableStateFlow<List<RecentLinkEntry>>(loadRecentLinks())
+    val recentLinks: StateFlow<List<RecentLinkEntry>> = _recentLinks.asStateFlow()
+
+    private var lastClipboardCheckMs = 0L
 
     private val _pendingDeleteIntentSender = MutableStateFlow<Pair<IntentSender, DownloadItem>?>(null)
     val pendingDeleteIntentSender: StateFlow<Pair<IntentSender, DownloadItem>?> = _pendingDeleteIntentSender.asStateFlow()
@@ -199,19 +245,23 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     init {
         initFeatureHighlightWindow()
         probeHardwareEngine()
-        checkClipboardForTikTokLink()
+        // Defer clipboard binder IPC slightly so cold start composes immediately without freezing on MIUI
+        viewModelScope.launch {
+            delay(320L)
+            checkClipboardForTikTokLink()
+        }
         checkForAppUpdates(silent = true)
     }
 
     private fun probeHardwareEngine() {
         viewModelScope.launch(Dispatchers.IO) {
-            _deviceCapabilities.value = UltraVideoEngine.probeDeviceCapabilities()
+            _deviceCapabilities.value = UltraVideoEngine.probeDeviceCapabilities(getApplication())
             UltraVideoEngine.optimizeStorage(getApplication())
         }
     }
 
     private fun initFeatureHighlightWindow() {
-        val key = "v121_4k120_spotlight_start_ms"
+        val key = "v102_alldevice_spotlight_start_ms"
         val now = System.currentTimeMillis()
         var firstSeen = prefs.getLong(key, 0L)
         if (firstSeen == 0L) {
@@ -226,8 +276,93 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             _highlightRemainingLabel.value = "NEW ✨ • ${hoursLeft}H SPOTLIGHT"
         } else {
             _isBatchFeatureHighlighted.value = false
-            _highlightRemainingLabel.value = "v1.2.1 ENGINE"
+            _highlightRemainingLabel.value = "v1.0.2 ENGINE"
         }
+    }
+
+    fun setPerformanceMode(mode: PerformanceMode) {
+        _performanceMode.value = mode
+        prefs.edit().putString("performance_mode", mode.name).apply()
+        val resolved = UltraVideoEngine.resolveEffectiveTier(mode, _deviceCapabilities.value)
+        val tierMsg = when (resolved) {
+            EffectiveRenderTier.LITE -> "Lite Safe Mode active (Anti-Freeze for all devices)"
+            EffectiveRenderTier.BALANCED -> "Balanced Mode active (3x Parallel • Smooth UI)"
+            EffectiveRenderTier.ULTRA -> "Ultra Mode active (4x Parallel • Full FX)"
+        }
+        showToast(tierMsg)
+    }
+
+    private fun loadRecentLinks(): List<RecentLinkEntry> {
+        val raw = prefs.getString("recent_links_json", null) ?: return emptyList()
+        return runCatching {
+            val arr = JSONArray(raw)
+            buildList {
+                for (i in 0 until arr.length()) {
+                    val obj = arr.optJSONObject(i) ?: continue
+                    val url = obj.optString("url", "")
+                    if (url.isNotBlank()) {
+                        add(
+                            RecentLinkEntry(
+                                url = url,
+                                title = obj.optString("title", "TikTok Video"),
+                                author = obj.optString("author", "@creator"),
+                                resolutionBadge = obj.optString("resolutionBadge", "Original"),
+                                timestampMs = obj.optLong("timestampMs", 0L)
+                            )
+                        )
+                    }
+                }
+            }
+        }.getOrDefault(emptyList())
+    }
+
+    private fun saveRecentLinks(list: List<RecentLinkEntry>) {
+        runCatching {
+            val arr = JSONArray()
+            list.forEach { item ->
+                arr.put(
+                    JSONObject().apply {
+                        put("url", item.url)
+                        put("title", item.title)
+                        put("author", item.author)
+                        put("resolutionBadge", item.resolutionBadge)
+                        put("timestampMs", item.timestampMs)
+                    }
+                )
+            }
+            prefs.edit().putString("recent_links_json", arr.toString()).apply()
+        }
+    }
+
+    fun recordRecentLink(metadata: VideoMetadata, rawUrl: String) {
+        val canonicalUrl = metadata.originalTikTokUrl.ifBlank { rawUrl.trim() }
+        if (canonicalUrl.isBlank()) return
+        val badge = if (metadata.isPhotoSlide) {
+            "${metadata.images.size} Photos"
+        } else {
+            metadata.maxDetectedResolution.ifBlank { "HD" }
+        }
+        val entry = RecentLinkEntry(
+            url = canonicalUrl,
+            title = metadata.title.ifBlank { "TikTok Clip" },
+            author = metadata.authorUsername.ifBlank { metadata.authorNickname.ifBlank { "@tiktok" } },
+            resolutionBadge = badge,
+            timestampMs = System.currentTimeMillis()
+        )
+        val updated = (listOf(entry) + _recentLinks.value.filterNot { it.url == canonicalUrl }).take(8)
+        _recentLinks.value = updated
+        saveRecentLinks(updated)
+    }
+
+    fun selectRecentLink(entry: RecentLinkEntry) {
+        _urlInput.value = entry.url
+        startExtraction()
+    }
+
+    fun clearRecentLinks() {
+        _recentLinks.value = emptyList()
+        prefs.edit().remove("recent_links_json").apply()
+        showToast("Cleared Recent Links history")
     }
 
     fun setTab(tab: AppTab) {
@@ -285,6 +420,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun checkClipboardForTikTokLink() {
         if (!_autoClipboardEnabled.value) return
+        val now = System.currentTimeMillis()
+        if (now - lastClipboardCheckMs < 3000L) return
+        lastClipboardCheckMs = now
         try {
             val clipboard = getApplication<Application>().getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
             val clip = clipboard?.primaryClip
@@ -355,6 +493,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             _extractionState.value = result
             if (result is ExtractionState.Success) {
                 val meta = result.metadata
+                recordRecentLink(meta, input)
                 if (meta.isPhotoSlide) {
                     _selectedQuality.value = DownloadQuality.PHOTO_SLIDE_ULTRA
                     _toastEvents.emit("📸 Photo Carousel detected (${meta.images.size} original slides)!")
@@ -452,6 +591,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val resolvedFps = resolvedOpt?.fps?.takeIf { it > 0 } ?: metadata.sourceFps
         val resolvedCodec = resolvedOpt?.codec?.ifBlank { metadata.sourceCodec } ?: metadata.sourceCodec
 
+        val activeConnections = UltraVideoEngine.recommendedConnectionsFor(effectiveTier.value, _turboSpeedEnabled.value)
+        val ioBufferSize = if (effectiveTier.value == EffectiveRenderTier.LITE) 32 * 1024 else 64 * 1024
+
         _activeDownload.value = ActiveDownload(
             videoId = metadata.id,
             title = metadata.title,
@@ -462,8 +604,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             speedBytesPerSec = 0L,
             etaSeconds = 0,
             status = DownloadStatus.CONNECTING,
-            activeConnections = if (_turboSpeedEnabled.value) _deviceCapabilities.value.recommendedParallelConnections else 1,
-            statusMessage = "Initializing 4K 120FPS & Audio Engine...",
+            activeConnections = activeConnections,
+            statusMessage = "Initializing All-Device Engine...",
             qualitySpecLabel = specLabel,
             fps = resolvedFps,
             codecLabel = resolvedCodec,
@@ -484,6 +626,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             task.quality == DownloadQuality.AUDIO_HIGH_SOUND ||
             task.quality == DownloadQuality.AUDIO_VFX_SOUND
         val useLoudBoost = _loudSoundEnabled.value || task.quality == DownloadQuality.AUDIO_HIGH_SOUND
+        val tier = effectiveTier.value
+        val maxConn = UltraVideoEngine.recommendedConnectionsFor(tier, _turboSpeedEnabled.value)
+        val ioBuffer = if (tier == EffectiveRenderTier.LITE) 32 * 1024 else 64 * 1024
 
         currentDownloadJob = viewModelScope.launch {
             try {
@@ -494,6 +639,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     separateAudioUrl = task.separateAudioUrl,
                     enableParallel = _turboSpeedEnabled.value,
                     loudSoundBoost = useLoudBoost,
+                    maxConnections = maxConn,
+                    ioBufferSizeBytes = ioBuffer,
                     controlHandle = handle
                 ) { status, prog, downloaded, total, speed, eta, connections, retries, msg ->
                     _activeDownload.value = _activeDownload.value?.copy(
@@ -621,12 +768,19 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _isDownloadModalVisible.value = false
     }
 
-    fun previewMedia(urlOrPath: String, title: String) {
+    fun previewMedia(
+        urlOrPath: String,
+        title: String,
+        isDeviceAdapted: Boolean = false,
+        sourceQualityNote: String = ""
+    ) {
+        _previewAdaptationNote.value = Pair(isDeviceAdapted, sourceQualityNote)
         _previewingMedia.value = Pair(urlOrPath, title)
     }
 
     fun dismissPreview() {
         _previewingMedia.value = null
+        _previewAdaptationNote.value = Pair(false, "")
     }
 
     fun deleteItem(item: DownloadItem) {
@@ -1063,12 +1217,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                                 currentStatus = "Downloading #$itemNumber: ${meta.title.take(28)}..."
                             )
 
+                            val batchTier = effectiveTier.value
                             val dlRes = repository.downloadManager.download(
                                 url = downloadUrl,
                                 targetFilename = filename,
                                 quality = effectiveQuality,
                                 enableParallel = _turboSpeedEnabled.value,
-                                loudSoundBoost = _loudSoundEnabled.value
+                                loudSoundBoost = _loudSoundEnabled.value,
+                                maxConnections = UltraVideoEngine.recommendedConnectionsFor(batchTier, _turboSpeedEnabled.value),
+                                ioBufferSizeBytes = if (batchTier == EffectiveRenderTier.LITE) 32 * 1024 else 64 * 1024
                             ) { _, _, _, _, _, _, _, _, _ -> }
 
                             if (dlRes.isSuccess) {

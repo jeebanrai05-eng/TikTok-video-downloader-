@@ -1,9 +1,13 @@
 package com.example
 
+import com.example.data.engine.DeviceHardwareCapabilities
+import com.example.data.engine.EffectiveRenderTier
+import com.example.data.engine.PerformanceMode
 import com.example.data.engine.ResolutionTier
 import com.example.data.engine.UltraVideoEngine
 import com.example.data.model.DownloadQuality
 import com.example.data.model.VideoMetadata
+import com.example.data.model.VideoStreamOption
 import com.example.data.repository.DownloadRepository
 import com.example.ui.util.FormatUtils
 import org.junit.Assert.assertEquals
@@ -214,6 +218,126 @@ class ExampleUnitTest {
         // High peaks saturate smoothly inside [-32767, 32767] with sign preserved and no wraparound
         assertTrue("Expected peak positive sample to remain positive and below 32767, got ${samples[3]}", samples[3] in 28000..32767)
         assertTrue("Expected peak negative sample to remain negative and above -32767, got ${samples[4]}", samples[4] in -32767..-28000)
+    }
+
+    @Test
+    fun testAllDeviceTierResolutionAndAdaptiveConnections() {
+        val redmi13cCaps = DeviceHardwareCapabilities(
+            supportsHevcHw = true,
+            supportsAv1Hw = false,
+            supportsH264Hw = true,
+            supports8kHwDecode = false,
+            supports4kHwDecode = false,
+            supportsHdr10 = false,
+            recommendedParallelConnections = 2,
+            maxCodecSummary = "1080p HW (HEVC/H.264)",
+            totalRamMb = 4096L,
+            cpuCores = 8,
+            isLowRamDevice = false,
+            recommendedPerformanceMode = PerformanceMode.LITE,
+            effectiveTier = EffectiveRenderTier.LITE,
+            deviceTierLabel = "Lite Safe (All-Device)"
+        )
+
+        assertEquals(EffectiveRenderTier.LITE, UltraVideoEngine.resolveEffectiveTier(PerformanceMode.AUTO, redmi13cCaps))
+        assertEquals(EffectiveRenderTier.BALANCED, UltraVideoEngine.resolveEffectiveTier(PerformanceMode.BALANCED, redmi13cCaps))
+        assertEquals(EffectiveRenderTier.ULTRA, UltraVideoEngine.resolveEffectiveTier(PerformanceMode.ULTRA, redmi13cCaps))
+
+        assertEquals(2, UltraVideoEngine.recommendedConnectionsFor(EffectiveRenderTier.LITE, turboEnabled = true))
+        assertEquals(3, UltraVideoEngine.recommendedConnectionsFor(EffectiveRenderTier.BALANCED, turboEnabled = true))
+        assertEquals(4, UltraVideoEngine.recommendedConnectionsFor(EffectiveRenderTier.ULTRA, turboEnabled = true))
+        assertEquals(1, UltraVideoEngine.recommendedConnectionsFor(EffectiveRenderTier.ULTRA, turboEnabled = false))
+    }
+
+    @Test
+    fun testSelectSafePreviewUrlAdapts4kAv1OnBudgetDevicesWithoutChangingDownloads() {
+        val option1080 = VideoStreamOption(
+            quality = DownloadQuality.HD_STANDARD,
+            tier = ResolutionTier.FHD_1080P,
+            label = "1080p Full HD",
+            badge = "1080p FHD",
+            description = "1080x1920 H.264",
+            videoUrl = "https://cdn.example.com/1080_h264.mp4",
+            width = 1080,
+            height = 1920,
+            fps = 60,
+            bitrateBps = 3_200_000L,
+            codec = "H.264",
+            isHdr = false,
+            isOriginalSource = false,
+            isGenuine8k = false
+        )
+        val option4kAv1 = VideoStreamOption(
+            quality = DownloadQuality.HDR_ULTRA,
+            tier = ResolutionTier.UHD_4K_2160P,
+            label = "4K 120FPS AV1",
+            badge = "4K 120FPS",
+            description = "2160x3840 120FPS AV1",
+            videoUrl = "https://cdn.example.com/4k_av1.mp4",
+            width = 2160,
+            height = 3840,
+            fps = 120,
+            bitrateBps = 22_000_000L,
+            codec = "AV1",
+            isHdr = true,
+            isOriginalSource = true,
+            isGenuine8k = false
+        )
+
+        val meta = VideoMetadata(
+            id = "4099",
+            title = "4K AV1 Test",
+            authorNickname = "Creator",
+            authorUsername = "@creator",
+            authorAvatar = "",
+            coverUrl = "",
+            durationSeconds = 20,
+            playCount = 1000L,
+            likeCount = 100L,
+            commentCount = 10L,
+            shareCount = 5L,
+            ultraHdrUrl = option4kAv1.videoUrl,
+            standardHdUrl = option1080.videoUrl,
+            originalTikTokUrl = "https://www.tiktok.com/@creator/video/4099",
+            streamOptions = listOf(option4kAv1, option1080),
+            maxDetectedResolution = "4K 2160p • 120FPS",
+            sourceHeight = 3840,
+            sourceWidth = 2160,
+            sourceFps = 120,
+            sourceCodec = "AV1",
+            hasGenuine4k = true
+        )
+
+        val budgetCaps = DeviceHardwareCapabilities(
+            supportsHevcHw = true,
+            supportsAv1Hw = false,
+            supportsH264Hw = true,
+            supports8kHwDecode = false,
+            supports4kHwDecode = false,
+            supportsHdr10 = false,
+            recommendedParallelConnections = 2,
+            maxCodecSummary = "1080p HW",
+            effectiveTier = EffectiveRenderTier.LITE
+        )
+        val flagshipCaps = DeviceHardwareCapabilities(
+            supportsHevcHw = true,
+            supportsAv1Hw = true,
+            supportsH264Hw = true,
+            supports8kHwDecode = true,
+            supports4kHwDecode = true,
+            supportsHdr10 = true,
+            recommendedParallelConnections = 4,
+            maxCodecSummary = "8K AV1 HW",
+            effectiveTier = EffectiveRenderTier.ULTRA
+        )
+
+        val budgetPreview = UltraVideoEngine.selectSafePreviewUrl(meta, budgetCaps)
+        assertEquals("https://cdn.example.com/1080_h264.mp4", budgetPreview.first)
+        assertTrue(budgetPreview.second)
+
+        val flagshipPreview = UltraVideoEngine.selectSafePreviewUrl(meta, flagshipCaps)
+        assertEquals("https://cdn.example.com/4k_av1.mp4", flagshipPreview.first)
+        assertFalse(flagshipPreview.second)
     }
 }
 

@@ -70,26 +70,34 @@ fun UpdateDialog(
     isInstalling: Boolean = false,
     downloadProgress: Float = 0f,
     onInstallUpdate: () -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    liteMode: Boolean = false
 ) {
-    val infiniteTransition = rememberInfiniteTransition(label = "update_anim")
-    val rotation by infiniteTransition.animateFloat(
-        initialValue = 0f,
-        targetValue = 360f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(2200, easing = LinearEasing)
-        ),
-        label = "rotation"
-    )
-    val pulseScale by infiniteTransition.animateFloat(
-        initialValue = 0.94f,
-        targetValue = 1.06f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(1000, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "pulse"
-    )
+    val rotation: Float
+    val pulseScale: Float
+    if (liteMode) {
+        rotation = 0f
+        pulseScale = 1f
+    } else {
+        val infiniteTransition = rememberInfiniteTransition(label = "update_anim")
+        rotation = infiniteTransition.animateFloat(
+            initialValue = 0f,
+            targetValue = 360f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(2200, easing = LinearEasing)
+            ),
+            label = "rotation"
+        ).value
+        pulseScale = infiniteTransition.animateFloat(
+            initialValue = 0.94f,
+            targetValue = 1.06f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(1000, easing = FastOutSlowInEasing),
+                repeatMode = RepeatMode.Reverse
+            ),
+            label = "pulse"
+        ).value
+    }
 
     Dialog(onDismissRequest = {
         if (!isDownloading && !isInstalling) onDismiss()

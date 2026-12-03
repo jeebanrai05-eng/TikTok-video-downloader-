@@ -84,7 +84,12 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.Memory
+import androidx.compose.material.icons.filled.Tune
 import com.example.data.engine.DeviceHardwareCapabilities
+import com.example.data.engine.EffectiveRenderTier
+import com.example.data.engine.PerformanceMode
 import com.example.data.model.ActiveDownload
 import com.example.data.model.DownloadQuality
 import com.example.data.model.ExtractionState
@@ -106,6 +111,7 @@ import com.example.ui.theme.SuccessGreen
 import com.example.ui.theme.TextSecondary
 import com.example.ui.theme.UltraPurple
 import com.example.ui.viewmodel.BatchDownloadState
+import com.example.ui.viewmodel.RecentLinkEntry
 
 @Composable
 fun DownloaderScreen(
@@ -136,11 +142,19 @@ fun DownloaderScreen(
         supportsAv1Hw = false,
         supportsH264Hw = true,
         supports8kHwDecode = false,
-        supports4kHwDecode = true,
+        supports4kHwDecode = false,
         supportsHdr10 = false,
-        recommendedParallelConnections = 4,
-        maxCodecSummary = "4K HW • HEVC"
+        recommendedParallelConnections = 2,
+        maxCodecSummary = "1080p HW • Safe"
     ),
+    performanceMode: PerformanceMode = PerformanceMode.AUTO,
+    onPerformanceModeChange: (PerformanceMode) -> Unit = {},
+    effectiveTier: EffectiveRenderTier = deviceCapabilities.effectiveTier,
+    liteMode: Boolean = effectiveTier == EffectiveRenderTier.LITE,
+    recentLinks: List<RecentLinkEntry> = emptyList(),
+    onSelectRecentLink: (RecentLinkEntry) -> Unit = {},
+    onClearRecentLinks: () -> Unit = {},
+    onPreviewAdaptedClick: ((url: String, title: String, isAdapted: Boolean, sourceNote: String) -> Unit)? = null,
     batchInputText: String = "",
     onBatchInputChange: (String) -> Unit = {},
     batchSelectedQuality: DownloadQuality = DownloadQuality.HD_STANDARD,
@@ -151,7 +165,7 @@ fun DownloaderScreen(
     onCancelBatchDownload: () -> Unit = {},
     onDismissBatchState: () -> Unit = {},
     isBatchFeatureHighlighted: Boolean = false,
-    highlightRemainingLabel: String = "v1.2.1 ENGINE",
+    highlightRemainingLabel: String = "v1.0.2 ENGINE",
     loudSoundEnabled: Boolean = true,
     onLoudSoundChange: (Boolean) -> Unit = {},
     modifier: Modifier = Modifier
@@ -166,11 +180,23 @@ fun DownloaderScreen(
         contentPadding = PaddingValues(top = 12.dp, bottom = 96.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
-        // 8K Ultra Video Engine Dashboard Banner
+        // Universal All-Device Video Engine Dashboard Banner
         item(key = "hero_banner") {
             HeroSpeedBanner(
                 deviceCapabilities = deviceCapabilities,
-                isEngineActive = extractionState is ExtractionState.Analyzing || (activeDownload != null && !activeDownload.isCompleted)
+                isEngineActive = extractionState is ExtractionState.Analyzing || (activeDownload != null && !activeDownload.isCompleted),
+                liteMode = liteMode,
+                effectiveTier = effectiveTier
+            )
+        }
+
+        // All-Device Performance Mode Selector Bar (Auto / Lite / Balanced / Ultra)
+        item(key = "performance_mode_bar") {
+            AllDevicePerformanceBar(
+                selectedMode = performanceMode,
+                effectiveTier = effectiveTier,
+                deviceCapabilities = deviceCapabilities,
+                onSelectMode = onPerformanceModeChange
             )
         }
 
@@ -257,15 +283,16 @@ fun DownloaderScreen(
                         onResume = onResumeDownload,
                         onRetry = onRetryDownload,
                         onPlay = { filePath -> onPreviewClick(filePath, dl.title) },
-                        onDismiss = onDismissActiveDownload
+                        onDismiss = onDismissActiveDownload,
+                        liteMode = liteMode
                     )
                 }
             }
         }
 
-        // Main TikTok Link Input Card with Orbiting Neon Beam & Traveling Star Animation
+        // Main TikTok Link Input Card with Orbiting Neon Beam (or Zero-Churn Lite border)
         item(key = "url_input_card") {
-            AnimatedStarBorderCard(cornerRadius = 22.dp) {
+            AnimatedStarBorderCard(cornerRadius = 22.dp, liteMode = liteMode) {
                 Column(modifier = Modifier.padding(16.dp)) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -492,7 +519,19 @@ fun DownloaderScreen(
             }
         }
 
-        // v1.1.9 New Feature: Multi-Link Batch Queue Saver (48h Highlight Spotlight)
+        // v1.0.2 New Feature: Quick Recent Links History (48h Highlight Spotlight)
+        item(key = "recent_links_history") {
+            RecentLinksHistoryCard(
+                recentLinks = recentLinks,
+                onSelectLink = onSelectRecentLink,
+                onClearHistory = onClearRecentLinks,
+                isHighlighted = isBatchFeatureHighlighted,
+                highlightLabel = highlightRemainingLabel,
+                liteMode = liteMode
+            )
+        }
+
+        // Multi-Link Batch Queue Saver
         item(key = "batch_queue_feature") {
             BatchQueueFeatureCard(
                 batchInputText = batchInputText,
@@ -507,7 +546,8 @@ fun DownloaderScreen(
                 onCancelBatchDownload = onCancelBatchDownload,
                 onDismissBatchState = onDismissBatchState,
                 isHighlighted = isBatchFeatureHighlighted,
-                highlightRemainingLabel = highlightRemainingLabel
+                highlightRemainingLabel = highlightRemainingLabel,
+                liteMode = liteMode
             )
         }
 
@@ -634,7 +674,9 @@ fun DownloaderScreen(
                         onGenerateAiClick = onGenerateAiClick,
                         onDownloadPhotoSlide = onDownloadPhotoSlide,
                         loudSoundEnabled = loudSoundEnabled,
-                        onLoudSoundChange = onLoudSoundChange
+                        onLoudSoundChange = onLoudSoundChange,
+                        deviceCapabilities = deviceCapabilities,
+                        onPreviewAdaptedClick = onPreviewAdaptedClick
                     )
                 }
             }
@@ -658,13 +700,14 @@ private fun BatchQueueFeatureCard(
     onCancelBatchDownload: () -> Unit,
     onDismissBatchState: () -> Unit,
     isHighlighted: Boolean,
-    highlightRemainingLabel: String
+    highlightRemainingLabel: String,
+    liteMode: Boolean
 ) {
     val detectedLinksCount = remember(batchInputText) {
         DownloadRepository.extractAllTikTokUrls(batchInputText).size
     }
 
-    val badgePulse = if (isHighlighted) {
+    val badgePulse = if (isHighlighted && !liteMode) {
         val transition = rememberInfiniteTransition(label = "new_feature_spotlight")
         val alpha by transition.animateFloat(
             initialValue = 0.72f,
@@ -974,10 +1017,11 @@ private fun BatchQueueFeatureCard(
         }
     }
 
-    if (isHighlighted) {
+    if (isHighlighted && !liteMode) {
         AnimatedStarBorderCard(
             cornerRadius = 20.dp,
             highlightGoldMode = true,
+            liteMode = false,
             modifier = Modifier.testTag("batch_feature_spotlight_card")
         ) {
             innerContent()
@@ -987,7 +1031,11 @@ private fun BatchQueueFeatureCard(
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(20.dp))
-                .border(1.dp, ObsidianCardBorder, RoundedCornerShape(20.dp))
+                .border(
+                    1.dp,
+                    if (isHighlighted) HdrGold.copy(alpha = 0.55f) else ObsidianCardBorder,
+                    RoundedCornerShape(20.dp)
+                )
                 .testTag("batch_feature_card"),
             color = ObsidianSurface
         ) {
@@ -995,3 +1043,298 @@ private fun BatchQueueFeatureCard(
         }
     }
 }
+
+@Composable
+private fun AllDevicePerformanceBar(
+    selectedMode: PerformanceMode,
+    effectiveTier: EffectiveRenderTier,
+    deviceCapabilities: DeviceHardwareCapabilities,
+    onSelectMode: (PerformanceMode) -> Unit
+) {
+    val activeTint = when (effectiveTier) {
+        EffectiveRenderTier.LITE -> SuccessGreen
+        EffectiveRenderTier.BALANCED -> NeonCyan
+        EffectiveRenderTier.ULTRA -> HdrGold
+    }
+    val activeLabel = when (effectiveTier) {
+        EffectiveRenderTier.LITE -> "Lite Safe Active (No Freeze)"
+        EffectiveRenderTier.BALANCED -> "Balanced Active"
+        EffectiveRenderTier.ULTRA -> "Ultra HW Active"
+    }
+
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .border(1.dp, activeTint.copy(alpha = 0.38f), RoundedCornerShape(16.dp))
+            .testTag("all_device_perf_bar"),
+        color = ObsidianSurface
+    ) {
+        Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(
+                        imageVector = Icons.Default.Tune,
+                        contentDescription = "Performance Mode",
+                        tint = activeTint,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = "ALL-DEVICE PERFORMANCE",
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold),
+                        color = Color.White,
+                        letterSpacing = 0.6.sp
+                    )
+                }
+                Box(
+                    modifier = Modifier
+                        .background(activeTint.copy(alpha = 0.16f), RoundedCornerShape(6.dp))
+                        .border(1.dp, activeTint.copy(alpha = 0.55f), RoundedCornerShape(6.dp))
+                        .padding(horizontal = 7.dp, vertical = 2.dp)
+                ) {
+                    Text(
+                        text = activeLabel,
+                        color = activeTint,
+                        fontSize = 9.5.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(8.dp))
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                PerformanceMode.entries.forEach { mode ->
+                    val isSelected = selectedMode == mode
+                    Surface(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(10.dp))
+                            .border(
+                                1.dp,
+                                if (isSelected) activeTint else ObsidianCardBorder,
+                                RoundedCornerShape(10.dp)
+                            )
+                            .clickable { onSelectMode(mode) }
+                            .testTag("perf_mode_${mode.name.lowercase()}"),
+                        color = if (isSelected) activeTint.copy(alpha = 0.16f) else ObsidianSurfaceVariant
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.padding(horizontal = 11.dp, vertical = 7.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Memory,
+                                contentDescription = null,
+                                tint = if (isSelected) activeTint else TextSecondary,
+                                modifier = Modifier.size(13.dp)
+                            )
+                            Spacer(modifier = Modifier.width(5.dp))
+                            Text(
+                                text = mode.label,
+                                color = if (isSelected) activeTint else Color.White.copy(alpha = 0.85f),
+                                fontSize = 11.sp,
+                                fontWeight = if (isSelected) FontWeight.ExtraBold else FontWeight.Medium
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun RecentLinksHistoryCard(
+    recentLinks: List<RecentLinkEntry>,
+    onSelectLink: (RecentLinkEntry) -> Unit,
+    onClearHistory: () -> Unit,
+    isHighlighted: Boolean,
+    highlightLabel: String,
+    liteMode: Boolean
+) {
+    val cardContent: @Composable () -> Unit = {
+        Column(modifier = Modifier.padding(14.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Row(
+                    modifier = Modifier.weight(1f),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(34.dp)
+                            .background(HdrGold.copy(alpha = 0.16f), CircleShape)
+                            .border(1.dp, HdrGold.copy(alpha = 0.65f), CircleShape),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.History,
+                            contentDescription = "Quick Recent Links",
+                            tint = HdrGold,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(10.dp))
+                    Column {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Text(
+                                text = "Quick Recent Links",
+                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold),
+                                color = Color.White
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .background(HdrGold.copy(alpha = 0.20f), RoundedCornerShape(6.dp))
+                                    .border(1.dp, HdrGold.copy(alpha = 0.7f), RoundedCornerShape(6.dp))
+                                    .padding(horizontal = 6.dp, vertical = 2.dp)
+                            ) {
+                                Text(
+                                    text = if (isHighlighted) highlightLabel else "v1.0.2 NEW",
+                                    color = HdrGold,
+                                    fontSize = 8.5.sp,
+                                    fontWeight = FontWeight.Black
+                                )
+                            }
+                        }
+                        Text(
+                            text = if (recentLinks.isEmpty()) {
+                                "Your recently fetched TikTok links appear here for 1-tap re-fetch"
+                            } else {
+                                "Tap any saved link below to re-fetch instantly (${recentLinks.size}/8)"
+                            },
+                            style = MaterialTheme.typography.labelSmall,
+                            color = TextSecondary,
+                            fontSize = 10.5.sp
+                        )
+                    }
+                }
+
+                if (recentLinks.isNotEmpty()) {
+                    IconButton(
+                        onClick = onClearHistory,
+                        modifier = Modifier.testTag("clear_recent_links_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Clear,
+                            contentDescription = "Clear recent links",
+                            tint = TextSecondary,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                }
+            }
+
+            if (recentLinks.isNotEmpty()) {
+                Spacer(modifier = Modifier.height(10.dp))
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    recentLinks.forEachIndexed { index, entry ->
+                        Surface(
+                            modifier = Modifier
+                                .width(196.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .border(1.dp, ObsidianCardBorder, RoundedCornerShape(12.dp))
+                                .clickable { onSelectLink(entry) }
+                                .testTag("recent_link_item_$index"),
+                            color = ObsidianSurfaceVariant
+                        ) {
+                            Column(modifier = Modifier.padding(10.dp)) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Text(
+                                        text = entry.author,
+                                        color = NeonCyan,
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Box(
+                                        modifier = Modifier
+                                            .background(SuccessGreen.copy(alpha = 0.16f), RoundedCornerShape(5.dp))
+                                            .padding(horizontal = 5.dp, vertical = 1.dp)
+                                    ) {
+                                        Text(
+                                            text = entry.resolutionBadge,
+                                            color = SuccessGreen,
+                                            fontSize = 8.5.sp,
+                                            fontWeight = FontWeight.ExtraBold,
+                                            maxLines = 1
+                                        )
+                                    }
+                                }
+                                Spacer(modifier = Modifier.height(4.dp))
+                                Text(
+                                    text = entry.title,
+                                    style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
+                                    color = Color.White,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Spacer(modifier = Modifier.height(3.dp))
+                                Text(
+                                    text = "Tap to Re-Fetch ↗",
+                                    color = HdrGold,
+                                    fontSize = 9.5.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if (isHighlighted && !liteMode) {
+        AnimatedStarBorderCard(
+            cornerRadius = 18.dp,
+            highlightGoldMode = true,
+            liteMode = false,
+            modifier = Modifier.testTag("recent_links_spotlight_card")
+        ) {
+            cardContent()
+        }
+    } else {
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(18.dp))
+                .border(
+                    1.dp,
+                    if (isHighlighted) HdrGold.copy(alpha = 0.6f) else ObsidianCardBorder,
+                    RoundedCornerShape(18.dp)
+                )
+                .testTag("recent_links_card"),
+            color = ObsidianSurface
+        ) {
+            cardContent()
+        }
+    }
+}
+

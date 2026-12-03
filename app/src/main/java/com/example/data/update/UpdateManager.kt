@@ -85,7 +85,8 @@ class UpdateManager(private val context: Context) {
                                     "https://github.com/jeebanrai05-eng/TikTok-video-downloader-/releases/download/v$vName/TikSave-Release.apk"
                                 )
 
-                                val hasNewer = isNewerVersion(currentVersion, vName) || vCode > currentVersionCode
+                                val hasNewer = vCode > currentVersionCode ||
+                                    (vCode == currentVersionCode && isNewerVersion(currentVersion, vName))
                                 return@withContext Result.success(
                                     AppUpdateInfo(
                                         latestVersion = "v$vName",
@@ -157,7 +158,8 @@ class UpdateManager(private val context: Context) {
                             apkUrl = "https://github.com/jeebanrai05-eng/TikTok-video-downloader-/releases/download/$tagName/TikSave-Release.apk"
                         }
 
-                        val hasNewer = isNewerVersion(currentVersion, cleanTag)
+                        val hasNewer = cleanTag != currentVersion.removePrefix("v").trim() &&
+                            isNewerVersion(currentVersion, cleanTag)
                         return@withContext Result.success(
                             AppUpdateInfo(
                                 latestVersion = tagName,
@@ -176,7 +178,7 @@ class UpdateManager(private val context: Context) {
                 AppUpdateInfo(
                     latestVersion = "v${BuildConfig.VERSION_NAME}",
                     releaseTitle = "TikSave v${BuildConfig.VERSION_NAME}",
-                    releaseNotes = "• Pure TikTok 8K 120FPS & HDR+ Engine\n• TikTok Photo Carousel Downloader\n• AI Viral Creator Studio\n• Smooth Electric Midnight Theme",
+                    releaseNotes = "• All-Device Smooth Engine (Redmi / Budget through Flagships)\n• Quick Recent Links History & 1-Tap Re-Fetch\n• Adaptive Preview & Freeze-Proof Audio Boost\n• 4K/8K Source Preservation without Watermark",
                     apkDownloadUrl = "https://github.com/jeebanrai05-eng/TikTok-video-downloader-/releases",
                     isUpdateAvailable = false
                 )

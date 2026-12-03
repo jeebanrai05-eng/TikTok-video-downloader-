@@ -9,6 +9,8 @@ import android.widget.Toast
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -37,7 +39,13 @@ import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material.icons.filled.VerifiedUser
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.material.icons.filled.Memory
+import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.Wifi
+import com.example.data.engine.DeviceHardwareCapabilities
+import com.example.data.engine.EffectiveRenderTier
+import com.example.data.engine.PerformanceMode
 import com.example.ui.theme.SuccessGreen
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -85,6 +93,10 @@ fun SettingsScreen(
     onWifiOnlyChange: (Boolean) -> Unit,
     loudSoundEnabled: Boolean = true,
     onLoudSoundChange: (Boolean) -> Unit = {},
+    performanceMode: PerformanceMode = PerformanceMode.AUTO,
+    onPerformanceModeChange: (PerformanceMode) -> Unit = {},
+    deviceCapabilities: DeviceHardwareCapabilities? = null,
+    effectiveTier: EffectiveRenderTier = deviceCapabilities?.effectiveTier ?: EffectiveRenderTier.BALANCED,
     onClearCache: () -> Unit,
     onCheckForUpdates: () -> Unit,
     isCheckingForUpdates: Boolean = false,
@@ -107,10 +119,101 @@ fun SettingsScreen(
                 color = Color.White
             )
             Text(
-                text = "Configure TikTok 4K 120FPS / 8K stream processing & loud audio engine",
+                text = "Configure All-Device Performance, 4K/8K stream processing & loud audio engine",
                 style = MaterialTheme.typography.bodySmall,
                 color = TextSecondary
             )
+        }
+
+        // All-Device Compatibility & Performance Mode Card
+        item(key = "settings_all_device_perf") {
+            val activeTint = when (effectiveTier) {
+                EffectiveRenderTier.LITE -> SuccessGreen
+                EffectiveRenderTier.BALANCED -> NeonCyan
+                EffectiveRenderTier.ULTRA -> HdrGold
+            }
+            Card(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(18.dp))
+                    .border(1.dp, activeTint.copy(alpha = 0.45f), RoundedCornerShape(18.dp))
+                    .testTag("settings_perf_card"),
+                colors = CardDefaults.cardColors(containerColor = ObsidianSurface)
+            ) {
+                Column(modifier = Modifier.padding(16.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Default.Tune, contentDescription = null, tint = activeTint, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = "ALL-DEVICE PERFORMANCE MODE",
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                            color = activeTint,
+                            letterSpacing = 1.sp
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(
+                        text = "Lite Mode disables heavy border shaders & limits parallel threads so Redmi / low-RAM phones run freeze-free.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = TextSecondary,
+                        fontSize = 11.5.sp
+                    )
+
+                    if (deviceCapabilities != null) {
+                        Spacer(modifier = Modifier.height(10.dp))
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .background(ObsidianSurfaceVariant, RoundedCornerShape(10.dp))
+                                .border(1.dp, ObsidianCardBorder, RoundedCornerShape(10.dp))
+                                .padding(horizontal = 10.dp, vertical = 8.dp)
+                        ) {
+                            Icon(Icons.Default.Memory, contentDescription = null, tint = NeonCyan, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = "${deviceCapabilities.cpuCores} Cores • ${deviceCapabilities.maxCodecSummary}",
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                color = Color.White
+                            )
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(12.dp))
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        PerformanceMode.entries.forEach { mode ->
+                            val selected = performanceMode == mode
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(if (selected) activeTint.copy(alpha = 0.18f) else ObsidianSurfaceVariant)
+                                    .border(
+                                        1.dp,
+                                        if (selected) activeTint else ObsidianCardBorder,
+                                        RoundedCornerShape(10.dp)
+                                    )
+                                    .clickable { onPerformanceModeChange(mode) }
+                                    .padding(horizontal = 12.dp, vertical = 8.dp)
+                                    .testTag("settings_perf_mode_${mode.name.lowercase()}")
+                            ) {
+                                Text(
+                                    text = mode.label,
+                                    color = if (selected) activeTint else Color.White.copy(alpha = 0.85f),
+                                    fontSize = 11.5.sp,
+                                    fontWeight = if (selected) FontWeight.ExtraBold else FontWeight.Medium
+                                )
+                            }
+                        }
+                    }
+                }
+            }
         }
 
         // Processing & Quality Section

@@ -48,6 +48,7 @@ import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -61,6 +62,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
+import com.example.data.engine.DeviceHardwareCapabilities
+import com.example.data.engine.UltraVideoEngine
 import com.example.data.model.DownloadQuality
 import com.example.data.model.VideoMetadata
 import com.example.data.model.VideoStreamOption
@@ -88,8 +91,17 @@ fun ResultVideoCard(
     onDownloadPhotoSlide: (url: String, index: Int) -> Unit = { _, _ -> },
     loudSoundEnabled: Boolean = true,
     onLoudSoundChange: (Boolean) -> Unit = {},
+    deviceCapabilities: DeviceHardwareCapabilities? = null,
+    onPreviewAdaptedClick: ((url: String, title: String, isAdapted: Boolean, sourceNote: String) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
+    val previewSelection = remember(metadata, deviceCapabilities) {
+        if (deviceCapabilities != null) {
+            UltraVideoEngine.selectSafePreviewUrl(metadata, deviceCapabilities)
+        } else {
+            metadata.bestVideoUrl to false
+        }
+    }
     Card(
         modifier = modifier
             .fillMaxWidth()
@@ -172,9 +184,18 @@ fun ResultVideoCard(
                     .clip(RoundedCornerShape(16.dp))
                     .background(Color.Black)
                     .clickable {
-                        val previewUrl = metadata.bestVideoUrl
+                        val previewUrl = previewSelection.first
                         if (previewUrl.isNotBlank()) {
-                            onPreviewClick(previewUrl, metadata.title)
+                            if (onPreviewAdaptedClick != null) {
+                                onPreviewAdaptedClick(
+                                    previewUrl,
+                                    metadata.title,
+                                    previewSelection.second,
+                                    metadata.maxDetectedResolution
+                                )
+                            } else {
+                                onPreviewClick(previewUrl, metadata.title)
+                            }
                         }
                     }
                     .testTag("preview_thumbnail_box")
@@ -214,6 +235,24 @@ fun ResultVideoCard(
                     }
                 }
 
+                if (previewSelection.second) {
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.TopStart)
+                            .padding(8.dp)
+                            .background(Color.Black.copy(alpha = 0.72f), RoundedCornerShape(6.dp))
+                            .border(1.dp, HdrGold.copy(alpha = 0.65f), RoundedCornerShape(6.dp))
+                            .padding(horizontal = 7.dp, vertical = 3.dp)
+                    ) {
+                        Text(
+                            text = "Device-Safe Preview",
+                            color = HdrGold,
+                            fontSize = 9.5.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+
                 Box(
                     modifier = Modifier
                         .align(Alignment.BottomEnd)
@@ -228,6 +267,16 @@ fun ResultVideoCard(
                         fontWeight = FontWeight.Bold
                     )
                 }
+            }
+
+            if (previewSelection.second) {
+                Spacer(modifier = Modifier.height(6.dp))
+                Text(
+                    text = "Preview uses device-safe HD stream so playback never freezes • Download saves full ${metadata.maxDetectedResolution}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = HdrGold.copy(alpha = 0.9f),
+                    fontSize = 10.sp
+                )
             }
 
             Spacer(modifier = Modifier.height(12.dp))

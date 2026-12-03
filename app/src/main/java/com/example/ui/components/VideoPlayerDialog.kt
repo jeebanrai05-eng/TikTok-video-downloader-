@@ -18,13 +18,16 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import com.example.ui.util.FormatUtils
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.ErrorOutline
+import androidx.compose.material.icons.filled.PermMedia
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -44,30 +47,38 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.example.ui.theme.ErrorRed
+import com.example.ui.theme.HdrGold
 import com.example.ui.theme.NeonCyan
 import com.example.ui.theme.ObsidianCardBorder
 import com.example.ui.theme.ObsidianSurface
 import com.example.ui.theme.ObsidianSurfaceVariant
 import com.example.ui.theme.SuccessGreen
 import com.example.ui.theme.TextSecondary
+import com.example.ui.util.FormatUtils
 
 @Composable
 fun VideoPlayerDialog(
     mediaUrlOrPath: String,
     title: String,
     onDismiss: () -> Unit,
-    loudSoundDefault: Boolean = true
+    loudSoundDefault: Boolean = true,
+    isDeviceAdaptedPreview: Boolean = false,
+    sourceQualityNote: String = ""
 ) {
     val context = LocalContext.current
-    var isBuffering by remember { mutableStateOf(true) }
+    var isBuffering by remember(mediaUrlOrPath) { mutableStateOf(true) }
+    var hasPlaybackError by remember(mediaUrlOrPath) { mutableStateOf(false) }
     var isLoudSoundOn by remember(loudSoundDefault) { mutableStateOf(loudSoundDefault) }
     var videoViewRef by remember { mutableStateOf<VideoView?>(null) }
+    var mediaControllerRef by remember { mutableStateOf<MediaController?>(null) }
     var loudnessEnhancerRef by remember { mutableStateOf<LoudnessEnhancer?>(null) }
 
     Dialog(
@@ -126,71 +137,98 @@ fun VideoPlayerDialog(
                     }
                 }
 
+                if (isDeviceAdaptedPreview) {
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(HdrGold.copy(alpha = 0.14f), RoundedCornerShape(10.dp))
+                            .border(1.dp, HdrGold.copy(alpha = 0.45f), RoundedCornerShape(10.dp))
+                            .padding(horizontal = 10.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = if (sourceQualityNote.isNotBlank()) {
+                                "Device-Safe Preview active • Download keeps full $sourceQualityNote"
+                            } else {
+                                "Device-Safe Preview active • Download keeps full original resolution"
+                            },
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                            color = HdrGold,
+                            fontSize = 10.5.sp
+                        )
+                    }
+                }
+
                 Spacer(modifier = Modifier.height(12.dp))
 
                 // Video container
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .aspectRatio(9f / 16f) // TikTok vertical aspect ratio
+                        .aspectRatio(9f / 16f)
                         .clip(RoundedCornerShape(16.dp))
                         .background(Color.Black),
                     contentAlignment = Alignment.Center
                 ) {
-                    AndroidView(
-                        factory = { ctx ->
-                            VideoView(ctx).apply {
-                                val uri = when {
-                                    mediaUrlOrPath.startsWith("http://") ||
-                                        mediaUrlOrPath.startsWith("https://") ||
-                                        mediaUrlOrPath.startsWith("content://") ||
-                                        mediaUrlOrPath.startsWith("file://") -> Uri.parse(mediaUrlOrPath)
-                                    else -> Uri.parse("file://$mediaUrlOrPath")
-                                }
-
-                                val mediaController = MediaController(ctx)
-                                mediaController.setAnchorView(this)
-                                setMediaController(mediaController)
-                                if (mediaUrlOrPath.startsWith("http://") || mediaUrlOrPath.startsWith("https://")) {
-                                    val headers = mutableMapOf(
-                                        "User-Agent" to com.example.data.api.TikTokNetworkClient.DESKTOP_USER_AGENT,
-                                        "Referer" to "https://www.tiktok.com/"
-                                    )
-                                    com.example.data.api.TikTokNetworkClient.cookieHeaderFor(mediaUrlOrPath)?.let { cookie ->
-                                        headers["Cookie"] = cookie
+                    if (!hasPlaybackError) {
+                        AndroidView(
+                            factory = { ctx ->
+                                VideoView(ctx).apply {
+                                    val uri = when {
+                                        mediaUrlOrPath.startsWith("http://") ||
+                                            mediaUrlOrPath.startsWith("https://") ||
+                                            mediaUrlOrPath.startsWith("content://") ||
+                                            mediaUrlOrPath.startsWith("file://") -> Uri.parse(mediaUrlOrPath)
+                                        else -> Uri.parse("file://$mediaUrlOrPath")
                                     }
-                                    setVideoURI(uri, headers)
-                                } else {
-                                    setVideoURI(uri)
-                                }
 
-                                setOnPreparedListener { mp ->
-                                    isBuffering = false
-                                    mp.isLooping = true
-                                    runCatching {
-                                        loudnessEnhancerRef?.release()
-                                        val enhancer = LoudnessEnhancer(mp.audioSessionId)
-                                        enhancer.setTargetGain(if (isLoudSoundOn) 650 else 0)
-                                        enhancer.enabled = isLoudSoundOn
-                                        loudnessEnhancerRef = enhancer
+                                    val mediaController = MediaController(ctx)
+                                    mediaController.setAnchorView(this)
+                                    mediaControllerRef = mediaController
+                                    setMediaController(mediaController)
+
+                                    if (mediaUrlOrPath.startsWith("http://") || mediaUrlOrPath.startsWith("https://")) {
+                                        val headers = mutableMapOf(
+                                            "User-Agent" to com.example.data.api.TikTokNetworkClient.DESKTOP_USER_AGENT,
+                                            "Referer" to "https://www.tiktok.com/"
+                                        )
+                                        com.example.data.api.TikTokNetworkClient.cookieHeaderFor(mediaUrlOrPath)?.let { cookie ->
+                                            headers["Cookie"] = cookie
+                                        }
+                                        setVideoURI(uri, headers)
+                                    } else {
+                                        setVideoURI(uri)
                                     }
-                                    start()
-                                }
 
-                                setOnErrorListener { _, _, _ ->
-                                    isBuffering = false
-                                    false
-                                }
-                                videoViewRef = this
-                            }
-                        },
-                        modifier = Modifier.matchParentSize()
-                    )
+                                    setOnPreparedListener { mp ->
+                                        isBuffering = false
+                                        hasPlaybackError = false
+                                        mp.isLooping = true
+                                        runCatching {
+                                            loudnessEnhancerRef?.release()
+                                            val enhancer = LoudnessEnhancer(mp.audioSessionId)
+                                            enhancer.setTargetGain(if (isLoudSoundOn) 650 else 0)
+                                            enhancer.enabled = isLoudSoundOn
+                                            loudnessEnhancerRef = enhancer
+                                        }
+                                        start()
+                                    }
 
-                    if (isBuffering) {
-                        Column(
-                            horizontalAlignment = Alignment.CenterHorizontally
-                        ) {
+                                    setOnErrorListener { _, _, _ ->
+                                        isBuffering = false
+                                        hasPlaybackError = true
+                                        true
+                                    }
+                                    videoViewRef = this
+                                }
+                            },
+                            modifier = Modifier.matchParentSize()
+                        )
+                    }
+
+                    if (isBuffering && !hasPlaybackError) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
                             CircularProgressIndicator(
                                 color = NeonCyan,
                                 strokeWidth = 3.dp,
@@ -198,10 +236,53 @@ fun VideoPlayerDialog(
                             )
                             Spacer(modifier = Modifier.height(8.dp))
                             Text(
-                                text = "Buffering HDR stream...",
+                                text = if (isDeviceAdaptedPreview) "Loading device-safe stream..." else "Buffering stream...",
                                 style = MaterialTheme.typography.bodySmall,
-                                color = Color.White.copy(alpha = 0.8f)
+                                color = Color.White.copy(alpha = 0.85f)
                             )
+                        }
+                    }
+
+                    if (hasPlaybackError) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(20.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.ErrorOutline,
+                                contentDescription = "Playback unsupported",
+                                tint = HdrGold,
+                                modifier = Modifier.size(42.dp)
+                            )
+                            Spacer(modifier = Modifier.height(10.dp))
+                            Text(
+                                text = "Hardware decoder cannot preview this stream",
+                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                color = Color.White,
+                                textAlign = TextAlign.Center
+                            )
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Text(
+                                text = "You can still download the full original video or open it in an external player.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = TextSecondary,
+                                textAlign = TextAlign.Center
+                            )
+                            Spacer(modifier = Modifier.height(14.dp))
+                            Button(
+                                onClick = { FormatUtils.openDeviceGallery(context, mediaUrlOrPath) },
+                                colors = ButtonDefaults.buttonColors(containerColor = NeonCyan, contentColor = Color.Black),
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier
+                                    .height(48.dp)
+                                    .testTag("player_error_open_external")
+                            ) {
+                                Icon(Icons.Default.PermMedia, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text("Open in Device Player", fontWeight = FontWeight.Bold)
+                            }
                         }
                     }
                 }
@@ -269,7 +350,14 @@ fun VideoPlayerDialog(
         onDispose {
             runCatching { loudnessEnhancerRef?.release() }
             loudnessEnhancerRef = null
-            videoViewRef?.stopPlayback()
+            runCatching { mediaControllerRef?.hide() }
+            mediaControllerRef = null
+            runCatching {
+                videoViewRef?.setMediaController(null)
+                videoViewRef?.stopPlayback()
+                videoViewRef?.suspend()
+            }
+            videoViewRef = null
         }
     }
 }

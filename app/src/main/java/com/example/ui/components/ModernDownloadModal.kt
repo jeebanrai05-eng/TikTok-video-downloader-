@@ -90,35 +90,43 @@ fun ModernDownloadModal(
     onRetry: () -> Unit = {},
     onMinimize: () -> Unit,
     onPlay: (filePath: String) -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    liteMode: Boolean = false
 ) {
     val context = LocalContext.current
 
     val animatedProgress by animateFloatAsState(
         targetValue = download.progress.coerceIn(0f, 1f),
-        animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing),
+        animationSpec = tween(durationMillis = if (liteMode) 120 else 220, easing = FastOutSlowInEasing),
         label = "ModalProgress"
     )
 
-    val infiniteTransition = rememberInfiniteTransition(label = "modal_studio_anim")
-    val rotationAngle by infiniteTransition.animateFloat(
-        initialValue = 0f,
-        targetValue = 360f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(2400, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "ringSpin"
-    )
-    val glowPulse by infiniteTransition.animateFloat(
-        initialValue = 0.45f,
-        targetValue = 0.95f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(1200, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "glowPulse"
-    )
+    val rotationAngle: Float
+    val glowPulse: Float
+    if (liteMode) {
+        rotationAngle = 0f
+        glowPulse = 0.80f
+    } else {
+        val infiniteTransition = rememberInfiniteTransition(label = "modal_studio_anim")
+        rotationAngle = infiniteTransition.animateFloat(
+            initialValue = 0f,
+            targetValue = 360f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(2400, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart
+            ),
+            label = "ringSpin"
+        ).value
+        glowPulse = infiniteTransition.animateFloat(
+            initialValue = 0.45f,
+            targetValue = 0.95f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(1200, easing = FastOutSlowInEasing),
+                repeatMode = RepeatMode.Reverse
+            ),
+            label = "glowPulse"
+        ).value
+    }
 
     val accentColor = when {
         download.isCompleted -> SuccessGreen
@@ -258,8 +266,8 @@ fun ModernDownloadModal(
                                 style = Stroke(width = strokeW)
                             )
 
-                            // Subtle orbiting scanner arc when active
-                            if (!download.isCompleted && !download.isPaused && !download.isFailed) {
+                            // Subtle orbiting scanner arc when active (skipped in Lite mode)
+                            if (!liteMode && !download.isCompleted && !download.isPaused && !download.isFailed) {
                                 drawArc(
                                     color = NeonCyan.copy(alpha = 0.25f),
                                     startAngle = rotationAngle,
